@@ -6,6 +6,10 @@
 
 ### Added
 
+- `report.html` 右上角新增「自動／淺色／深色」切換鈕，以 CSS `:has()` 實作，報告仍不含 JavaScript。
+- 設定檔新增 `theme`（`auto`、`light`、`dark`），`render` 新增 `--theme` 參數覆蓋設定檔；
+  `render` 輸出新增 `theme` 與 `theme_source`。
+- `chart.svg` 跟著主題使用深色或淺色配色，`auto` 時跟隨系統。
 - `capabilities` 指令：離線回報 Skill 版本、CLI 契約版本（1.0.0）、支援的評估檔版本與指令，
   供 `idea-refinement` 等相依 Skill 確認相容性。
 
