@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "idea": "管委會工具櫃代管服務",
+  "date": "2026-11-29",
+  "verdict": "validate-first",
+  "verdict_reason": "收入模式明顯改善，但管委會是否願意付月費仍需驗證。先用報價單拜訪管委會 [1]。",
+  "scale_max": 5,
+  "dimensions": [
+    {
+      "key": "pain",
+      "label": "痛點強度",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "偶發需求明確，但多數人能向親友借到"
+    },
+    {
+      "key": "demand",
+      "label": "需求與市場",
+      "score": 3,
+      "confidence": "low",
+      "summary": "有社區自發設置共用工具櫃的討論，但付費意願仍未證實 [2]"
+    },
+    {
+      "key": "competition",
+      "label": "競爭空間",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "沒有直接鎖定管委會的服務，替代做法是人工登記"
+    },
+    {
+      "key": "ai-resilience",
+      "label": "AI 抗替代性",
+      "score": 4,
+      "confidence": "medium",
+      "summary": "價值在實體信任與交付，通用 AI 難以直接取代"
+    },
+    {
+      "key": "timing",
+      "label": "時機與趨勢",
+      "score": 3,
+      "confidence": "low",
+      "summary": "共享經濟熱度退燒，永續消費議題仍在"
+    },
+    {
+      "key": "feasibility",
+      "label": "實作可行性",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "需要實體工具櫃與現場維護"
+    },
+    {
+      "key": "fit",
+      "label": "個人優勢契合",
+      "score": 2,
+      "confidence": "medium",
+      "summary": "缺少在地營運與物流經驗"
+    },
+    {
+      "key": "risk",
+      "label": "風險可控度",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "責任改由社區公約規範，仍需確認保險"
+    },
+    {
+      "key": "sustainability",
+      "label": "可持續性",
+      "score": 4,
+      "confidence": "low",
+      "summary": "月費模式不依賴單次租金，但尚未有管委會報價"
+    }
+  ],
+  "context": [
+    {
+      "label": "目標使用者",
+      "value": "有共用空間的社區管委會",
+      "assumed": false
+    },
+    {
+      "label": "想要的成果",
+      "value": "副業收入",
+      "assumed": true
+    },
+    {
+      "label": "可投入資源",
+      "value": "每週約 10 小時、預算新臺幣 5,000 元以內",
+      "assumed": true
+    }
+  ],
+  "competitors": [
+    {
+      "name": "範例租借平台 A",
+      "url": "https://example.com/rental-a",
+      "kind": "closed",
+      "status": "shut-down",
+      "price": "抽成 15%",
+      "difference": "全國性物品租借",
+      "complaints": "物品少、取件距離遠 [1]"
+    },
+    {
+      "name": "範例開源借物系統",
+      "url": "https://example.org/library-of-things",
+      "kind": "open",
+      "status": "stale",
+      "price": "免費",
+      "difference": "給社區圖書館自架",
+      "complaints": "需要自己架站維護 [2]"
+    },
+    {
+      "name": "社區通訊群組",
+      "kind": "workaround",
+      "status": "active",
+      "price": "免費",
+      "difference": "直接在群組問誰有工具",
+      "complaints": "訊息容易被洗掉、沒有押金機制"
+    }
+  ],
+  "demand": [
+    "社區論壇有零星「誰可以借我工具」的貼文，但沒有人提到願意付費 [2]。"
+  ],
+  "trends": [
+    "共享經濟平台近年多數轉型或收掉 [1]；永續消費仍是政策重點，但未直接帶動租借需求（推論）。"
+  ],
+  "ai_risk": {
+    "general_agent": "不能。AI 可以媒合需求，但無法替代實體交付與信任。",
+    "platform": "低。大型平台缺少在地物流誘因。",
+    "value": "拿掉模型後仍有社區信任與實體網路，屬於不易被替代的類型。"
+  },
+  "considerations": [
+    {
+      "topic": "授權與著作權",
+      "note": "不適用"
+    },
+    {
+      "topic": "法規與責任",
+      "note": "物品損壞與人身傷害的責任歸屬需要諮詢"
+    }
+  ],
+  "experiment": {
+    "hypothesis": "管委會願意每月付費代管共用工具櫃",
+    "method": [
+      "整理一頁說明與報價",
+      "拜訪 3 個社區的管委會"
+    ],
+    "duration": "一週",
+    "cost": "列印與交通費約 300 元",
+    "success": "至少 1 個管委會同意試辦並談到價格",
+    "failure": "3 個都拒絕，或只接受免費"
+  },
+  "kill_criteria": [
+    "拜訪 5 個管委會都不願付費",
+    "試營運一個月借用少於 10 次"
+  ],
+  "research_gaps": [
+    {
+      "category": "趨勢",
+      "reason": "搜尋工具未回傳 Google Trends 頁面"
+    }
+  ],
+  "sources": [
+    {
+      "id": 1,
+      "title": "範例平台關站公告",
+      "url": "https://example.com/rental-a/closing",
+      "accessed": "2026-11-28"
+    },
+    {
+      "id": 2,
+      "title": "範例社區論壇討論串",
+      "url": "https://example.org/forum/tool-sharing",
+      "accessed": "2026-11-28"
+    }
+  ]
+}

@@ -28,3 +28,18 @@ python <skill>/scripts/idea_assessment.py path
 使用者要求改預設位置時，提供設定檔路徑與上面的格式，由使用者自己建立或修改；`init` 只建立報告資料夾，
 不寫設定檔。每個想法一個 `<YYYY-MM-DD>-<slug>` 資料夾，已存在時 `init` 會拒絕，避免覆蓋舊評估；
 重新評估同一想法時換日期或 slug，讓新舊報告可以並排比較。
+
+## 文字編碼
+
+腳本在 Windows、macOS 與 Linux 上都用 UTF-8 讀取 JSON（開頭有 BOM 也接受），stdout 與 stderr 也一律輸出
+UTF-8，不受終端機或語系設定影響。亂碼和 `NOT_UTF8` 錯誤通常來自 Agent 自己另外執行的指令：
+
+| 情況 | 會發生的事 | 做法 |
+| --- | --- | --- |
+| 用 Python 寫 JSON 沒指定編碼 | Windows 上 Python 3.14 以前預設用系統字碼頁（繁體中文 Windows 是 cp950），`render` 回報 `NOT_UTF8`；Linux、macOS 只有語系不是 UTF-8（例如 `zh_TW.Big5`）時才會發生 | 寫檔一律指定 `encoding="utf-8"`，或用 host 的寫檔工具 |
+| 用自己的 Python 指令印出中文，輸出接到管線 | Windows 上同樣用系統字碼頁，讀到的是亂碼；Linux、macOS 只在語系不是 UTF-8 時發生（`C`／`POSIX` 語系會被 Python 自動改成 UTF-8） | 執行前設定 `PYTHONUTF8=1`；看範例或評分標準時優先用 host 的讀檔工具 |
+| Windows PowerShell 5.1 的 `Get-Content` | 沒有 BOM 的 UTF-8 檔會被當成系統字碼頁讀出亂碼 | 加 `-Encoding UTF8`，或改用 PowerShell 7 |
+| Windows PowerShell 5.1 的 `Set-Content -Encoding UTF8` | 寫出含 BOM 的 UTF-8；腳本可以讀 | 不必處理 |
+
+Python 3.15 起預設改用 UTF-8（PEP 686），上面兩種 Python 的情況就不會發生，但仍建議明確指定編碼。
+終端機本身的字型或字碼頁只影響畫面顯示，不影響檔案內容；檔案用瀏覽器或編輯器開啟正常就代表沒有壞。
