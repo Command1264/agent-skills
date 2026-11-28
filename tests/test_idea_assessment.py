@@ -47,6 +47,14 @@ class IdeaAssessmentCliTests(unittest.TestCase):
         self.env["IDEA_ASSESSMENT_CONFIG"] = str(path)
         return path
 
+    def test_capabilities_describe_cli_contract_offline(self):
+        result = self.json_out("capabilities")
+        self.assertEqual(result["skill_name"], "idea-assessment")
+        self.assertRegex(result["skill_version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(result["cli_contract_version"].split(".")[0], "1")
+        self.assertIn("1", result["assessment_schema_versions"])
+        self.assertTrue({"path", "init", "render"} <= set(result["commands"]))
+
     def test_default_output_root_follows_platform_convention(self):
         result = self.json_out("path")
         if sys.platform == "win32":
@@ -116,6 +124,29 @@ class IdeaAssessmentCliTests(unittest.TestCase):
 
     def render(self, source, check=True):
         return self.run_cli("render", str(source), "--output-dir", str(self.root / "r"), check=check)
+
+    def test_render_explains_non_utf8_file(self):
+        source, data = self.write_assessment()
+        source.write_text(json.dumps(data, ensure_ascii=False), encoding="cp950", errors="replace")
+        result = self.render(source, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NOT_UTF8", result.stderr)
+        self.assertIn("UTF-8", result.stderr)
+        self.assertFalse((self.root / "r").exists())
+
+    def test_output_is_utf8_under_non_utf8_locale(self):
+        env = dict(self.env, PYTHONIOENCODING="ascii", PYTHONUTF8="0", LC_ALL="C", LANG="C")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "render", str(self.root / "missing.json"), "--output-dir", str(self.root / "r")],
+            capture_output=True, env=env, cwd=self.root, timeout=30,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("找不到", json.loads(result.stderr.decode("utf-8"))["error"]["message"])
+
+    def test_render_accepts_utf8_bom(self):
+        source, data = self.write_assessment()
+        source.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8-sig")
+        self.render(source)
 
     def test_render_writes_chart_with_proportional_bars(self):
         result = self.json_out("render", str(EXAMPLE), "--output-dir", str(self.root / "r"))

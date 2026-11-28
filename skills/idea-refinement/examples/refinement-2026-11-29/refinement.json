@@ -1,0 +1,328 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-29",
+  "targets": [
+    {
+      "key": "sustainability",
+      "reason": "抽成模式在低單價物品撐不起營運，是判決卡在「先驗證」的主因 [1]"
+    },
+    {
+      "key": "demand",
+      "reason": "缺少付費意願證據，信心只有低"
+    },
+    {
+      "key": "risk",
+      "reason": "物品損壞與押金責任落在個人身上"
+    }
+  ],
+  "context": [
+    {
+      "label": "熟悉的技術",
+      "value": "Python、LINE Bot、Google 表單",
+      "assumed": false
+    },
+    {
+      "label": "可投入資源",
+      "value": "每週約 10 小時、預算新臺幣 5,000 元以內",
+      "assumed": true
+    },
+    {
+      "label": "想要的成果",
+      "value": "副業收入",
+      "assumed": true
+    }
+  ],
+  "variants": [
+    {
+      "id": "group-booking-bot",
+      "title": "社區群組預約機器人",
+      "distance": "tweak",
+      "summary": "不另建平台，在既有社區群組加上工具預約與押金紀錄機器人，由提供工具的住戶自己管理。",
+      "changes": [
+        "放棄獨立網站，直接用住戶已在用的群組",
+        "押金改成住戶之間自行約定，機器人只負責紀錄"
+      ],
+      "targets": [
+        "competition",
+        "feasibility"
+      ],
+      "scores": [
+        {
+          "key": "pain",
+          "score": 3,
+          "confidence": "medium"
+        },
+        {
+          "key": "demand",
+          "score": 2,
+          "confidence": "low"
+        },
+        {
+          "key": "competition",
+          "score": 3,
+          "confidence": "medium",
+          "note": "和群組互補，不必和二手平台正面競爭 [2]"
+        },
+        {
+          "key": "ai-resilience",
+          "score": 3,
+          "confidence": "medium",
+          "note": "預約紀錄容易被通用聊天機器人取代（推論）"
+        },
+        {
+          "key": "timing",
+          "score": 3,
+          "confidence": "low"
+        },
+        {
+          "key": "feasibility",
+          "score": 5,
+          "confidence": "high",
+          "note": "一兩個週末就能用熟悉的 LINE Bot 做出來"
+        },
+        {
+          "key": "fit",
+          "score": 3,
+          "confidence": "medium",
+          "note": "正好用到既有的 Bot 經驗"
+        },
+        {
+          "key": "risk",
+          "score": 2,
+          "confidence": "medium"
+        },
+        {
+          "key": "sustainability",
+          "score": 2,
+          "confidence": "low"
+        }
+      ],
+      "tradeoffs": [
+        "很難收費，仍然沒有解決可持續性",
+        "價值容易被群組平台的內建功能吃掉"
+      ],
+      "verdict": "validate-first",
+      "verdict_reason": "做得出來，但收入問題沒有改善。"
+    },
+    {
+      "id": "building-tool-library",
+      "title": "管委會工具櫃代管服務",
+      "distance": "adjacent",
+      "summary": "改賣給社區管委會：管委會出資設置共用工具櫃，住戶用 LINE 預約借用，由這個服務收月費代管。",
+      "changes": [
+        "付費者從個別住戶改成管委會",
+        "工具由社區共有，押金與損壞規則寫進社區公約",
+        "收入改成固定月費"
+      ],
+      "targets": [
+        "sustainability",
+        "demand",
+        "risk"
+      ],
+      "scores": [
+        {
+          "key": "pain",
+          "score": 3,
+          "confidence": "medium"
+        },
+        {
+          "key": "demand",
+          "score": 3,
+          "confidence": "low",
+          "note": "有社區自發設置共用工具櫃的討論，但付費意願仍未證實 [2]"
+        },
+        {
+          "key": "competition",
+          "score": 3,
+          "confidence": "medium",
+          "note": "沒有直接鎖定管委會的服務，替代做法是人工登記"
+        },
+        {
+          "key": "ai-resilience",
+          "score": 4,
+          "confidence": "medium"
+        },
+        {
+          "key": "timing",
+          "score": 3,
+          "confidence": "low"
+        },
+        {
+          "key": "feasibility",
+          "score": 3,
+          "confidence": "medium",
+          "note": "需要實體工具櫃與現場維護"
+        },
+        {
+          "key": "fit",
+          "score": 2,
+          "confidence": "medium"
+        },
+        {
+          "key": "risk",
+          "score": 3,
+          "confidence": "medium",
+          "note": "責任改由社區公約規範，仍需確認保險"
+        },
+        {
+          "key": "sustainability",
+          "score": 4,
+          "confidence": "low",
+          "note": "月費模式不依賴單次租金，但尚未有管委會報價"
+        }
+      ],
+      "tradeoffs": [
+        "要和管委會談，銷售週期比個人用戶長",
+        "需要處理實體櫃的採購與維護，實作可行性下降"
+      ],
+      "verdict": "validate-first",
+      "verdict_reason": "收入模式明顯改善，但管委會是否願意付月費仍需驗證。"
+    },
+    {
+      "id": "diy-weekend-workshop",
+      "title": "週末 DIY 工作坊",
+      "distance": "pivot",
+      "summary": "從借工具轉成「工具加教學」的週末小班課，學員在現場使用工具完成作品。",
+      "changes": [
+        "賣的是體驗與教學，不是工具使用權",
+        "工具留在固定場地，不再出借"
+      ],
+      "targets": [
+        "ai-resilience",
+        "demand"
+      ],
+      "scores": [
+        {
+          "key": "pain",
+          "score": 2,
+          "confidence": "medium",
+          "note": "學 DIY 不是急迫需求"
+        },
+        {
+          "key": "demand",
+          "score": 3,
+          "confidence": "medium",
+          "note": "手作課程有穩定報名需求（推論）"
+        },
+        {
+          "key": "competition",
+          "score": 3,
+          "confidence": "medium",
+          "note": "既有工作坊多，但社區型小班少"
+        },
+        {
+          "key": "ai-resilience",
+          "score": 5,
+          "confidence": "high",
+          "note": "價值在現場教學與實作"
+        },
+        {
+          "key": "timing",
+          "score": 3,
+          "confidence": "low"
+        },
+        {
+          "key": "feasibility",
+          "score": 3,
+          "confidence": "medium",
+          "note": "需要場地與保險"
+        },
+        {
+          "key": "fit",
+          "score": 1,
+          "confidence": "medium",
+          "note": "使用者沒有教學與木工經驗"
+        },
+        {
+          "key": "risk",
+          "score": 3,
+          "confidence": "medium",
+          "note": "場地責任較單純"
+        },
+        {
+          "key": "sustainability",
+          "score": 3,
+          "confidence": "medium",
+          "note": "每堂課收費即可回本"
+        }
+      ],
+      "tradeoffs": [
+        "使用者本人缺少教學能力，個人優勢契合掉到 1",
+        "離原本「借工具」的想法最遠"
+      ],
+      "verdict": "validate-first",
+      "verdict_reason": "抗 AI 替代性最高，但需要使用者沒有的教學能力。"
+    }
+  ],
+  "recommendation": {
+    "variant": "building-tool-library",
+    "reason": "唯一同時提高可持續性、需求與風險的版本；代價是要面對管委會的銷售週期，所以先用一份報價單驗證付費意願。"
+  },
+  "plan": {
+    "mvp_scope": [
+      "一個社區、一個工具櫃、10 件常用工具",
+      "LINE Bot 預約與歸還提醒",
+      "管委會月報表"
+    ],
+    "out_of_scope": [
+      "多社區管理後台",
+      "線上金流"
+    ],
+    "stack": [
+      {
+        "choice": "LINE Messaging API + Python",
+        "reason": "住戶已在用 LINE，使用者也熟悉 Python"
+      },
+      {
+        "choice": "Google 試算表當資料庫",
+        "reason": "管委會能直接看，MVP 不必架資料庫"
+      }
+    ],
+    "milestones": [
+      {
+        "week": 1,
+        "goal": "拿到一個管委會的口頭意願",
+        "deliverable": "報價單與一頁說明"
+      },
+      {
+        "week": 2,
+        "goal": "做出預約與歸還流程",
+        "deliverable": "可用的 LINE Bot"
+      },
+      {
+        "week": 4,
+        "goal": "一個社區試營運一個月",
+        "deliverable": "借用次數與損壞紀錄"
+      }
+    ],
+    "experiment": {
+      "hypothesis": "管委會願意每月付費代管共用工具櫃",
+      "method": [
+        "整理一頁說明與報價",
+        "拜訪 3 個社區的管委會"
+      ],
+      "duration": "一週",
+      "cost": "列印與交通費約 300 元",
+      "success": "至少 1 個管委會同意試辦並談到價格",
+      "failure": "3 個都拒絕，或只接受免費"
+    },
+    "kill_criteria": [
+      "拜訪 5 個管委會都不願付費",
+      "試營運一個月借用少於 10 次"
+    ]
+  },
+  "sources": [
+    {
+      "id": 1,
+      "title": "範例平台關站公告",
+      "url": "https://example.com/rental-a/closing",
+      "accessed": "2026-11-29"
+    },
+    {
+      "id": 2,
+      "title": "範例社區論壇討論串",
+      "url": "https://example.org/forum/tool-sharing",
+      "accessed": "2026-11-29"
+    }
+  ]
+}

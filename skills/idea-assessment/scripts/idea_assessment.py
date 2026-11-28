@@ -17,6 +17,8 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 SCHEMA_VERSION = 1
+SKILL_VERSION = "1.1.0"
+CLI_CONTRACT_VERSION = "1.0.0"
 APP_DIR = Path("command1264-skills") / "idea-assessment"
 CONFIG_ENV = "IDEA_ASSESSMENT_CONFIG"
 VERDICTS = {"pursue": "值得做", "validate-first": "先驗證", "pass": "不建議"}
@@ -65,9 +67,12 @@ def default_config_path() -> Path:
 
 def read_json(path: Path, what: str) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         raise CliError("FILE_NOT_FOUND", f"找不到{what}：{path}") from None
+    except UnicodeDecodeError:
+        raise CliError("NOT_UTF8", f"{what}不是 UTF-8 編碼（{path}）：請用 UTF-8 重新存檔，"
+                       "例如 Python 寫檔時加上 encoding=\"utf-8\"") from None
     except (OSError, UnicodeError) as exc:
         raise CliError("FILE_UNREADABLE", f"無法讀取{what} {path}：{exc}") from None
     except json.JSONDecodeError as exc:
@@ -575,9 +580,21 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
             "theme": theme, "theme_source": theme_source}
 
 
+def cmd_capabilities(args: argparse.Namespace) -> dict[str, Any]:
+    """Stable, offline description of this CLI for Skills that depend on it."""
+    return {
+        "skill_name": "idea-assessment",
+        "skill_version": SKILL_VERSION,
+        "cli_contract_version": CLI_CONTRACT_VERSION,
+        "assessment_schema_versions": [str(SCHEMA_VERSION)],
+        "commands": ["capabilities", "path", "init", "render"],
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="idea_assessment.py", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("capabilities", help="顯示 Skill 版本與 CLI 契約（離線）").set_defaults(func=cmd_capabilities)
     path = sub.add_parser("path", help="顯示報告根目錄與其來源（離線）")
     path.add_argument("--output-dir", help="本次使用的報告根目錄；相對路徑以目前目錄為準")
     path.set_defaults(func=cmd_path)
