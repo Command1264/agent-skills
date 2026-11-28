@@ -60,6 +60,7 @@ description: 以 idea-assessment 評估過的想法為原點，延伸出 3–5 �
    ```
    腳本驗證格式與引用，用 idea-assessment 驗證並產生推薦版本的完整報告，再產生 `report.html`（主要交付物：
    單一檔案、離線可開、支援手機，右上角可切換自動／淺色／深色）、`report.md` 與改良前後對照的 `chart.svg`。
+   自己寫檔或印出 JSON 時一律用 UTF-8，遇到亂碼或 `NOT_UTF8` 時依 [文字編碼](references/storage.md#文字編碼) 處理。
    驗證失敗時依錯誤一次修正再重跑。輸出的 `warnings` 不為空時，修正分數或推薦，或在 `recommendation.reason`
    說明為什麼仍然這樣推薦。
    完成條件：`render` 成功，`warnings` 已處理。

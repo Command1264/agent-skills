@@ -93,6 +93,30 @@ class IdeaRefinementCliTests(unittest.TestCase):
         result = self.json_out("locate", "--query", "old")
         self.assertEqual(len(result["candidates"]), 1)
 
+    def test_render_explains_non_utf8_refinement(self):
+        _, refinement = self.idea_folder()
+        text = refinement.read_text(encoding="utf-8")
+        refinement.write_text(text, encoding="cp950", errors="replace")
+        stderr = self.error("render", str(refinement))
+        self.assertIn("NOT_UTF8", stderr)
+        self.assertIn("UTF-8", stderr)
+        self.assertFalse((refinement.parent / "report.html").exists())
+
+    def test_output_is_utf8_under_non_utf8_locale(self):
+        env = dict(self.env, PYTHONIOENCODING="ascii", PYTHONUTF8="0", LC_ALL="C", LANG="C")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "locate", "--assessment", str(EXAMPLES)],
+            capture_output=True, env=env, cwd=self.root, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
+        [candidate] = json.loads(result.stdout.decode("utf-8"))["candidates"]
+        self.assertRegex(candidate["idea"], r"[一-鿿]")
+
+    def test_render_accepts_utf8_bom(self):
+        _, refinement = self.idea_folder()
+        refinement.write_text(refinement.read_text(encoding="utf-8"), encoding="utf-8-sig")
+        self.json_out("render", str(refinement))
+
     def test_missing_dependency_fails_closed_with_install_hint(self):
         lone = self.root / "lone" / "idea-refinement" / "scripts"
         lone.mkdir(parents=True)

@@ -59,9 +59,12 @@ def default_config_path() -> Path:
 
 def read_json(path: Path, what: str) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         raise CliError("FILE_NOT_FOUND", f"找不到{what}：{path}") from None
+    except UnicodeDecodeError:
+        raise CliError("NOT_UTF8", f"{what}不是 UTF-8 編碼（{path}）：請用 UTF-8 重新存檔，"
+                       "例如 Python 寫檔時加上 encoding=\"utf-8\"") from None
     except (OSError, UnicodeError) as exc:
         raise CliError("FILE_UNREADABLE", f"無法讀取{what} {path}：{exc}") from None
     except json.JSONDecodeError as exc:

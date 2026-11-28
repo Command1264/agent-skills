@@ -15,3 +15,5 @@
 - 執行期相依 `idea-assessment`（CLI 契約 1.x、assessment-v1）；找不到或不相容時停止並提供安裝方式。
 - 設定檔 `theme` 與 `render --theme` 決定報告開啟時的主題。
 - 三個行為驗收案例（`evals/`）。
+- 讀取 JSON 時接受 UTF-8 BOM，非 UTF-8 檔案回報 `NOT_UTF8`；`references/storage.md` 的「文字編碼」
+  說明 Windows、macOS、Linux 上避免亂碼的做法。
