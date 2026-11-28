@@ -2,6 +2,15 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [Unreleased]
+
+### Added
+
+- `report.html` 右上角新增「自動／淺色／深色」切換鈕，以 CSS `:has()` 實作，報告仍不含 JavaScript。
+- 設定檔新增 `theme`（`auto`、`light`、`dark`），`render` 新增 `--theme` 參數覆蓋設定檔；
+  `render` 輸出新增 `theme` 與 `theme_source`。
+- `chart.svg` 跟著主題使用深色或淺色配色，`auto` 時跟隨系統。
+
 ## [1.0.0] - 2026-11-28
 
 ### Added

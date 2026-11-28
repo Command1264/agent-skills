@@ -23,6 +23,14 @@ VERDICTS = {"pursue": "值得做", "validate-first": "先驗證", "pass": "不�
 CONFIDENCE = {"high": "高", "medium": "中", "low": "低"}
 KEY = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 COLORS = ("#c0392b", "#c0392b", "#e67e22", "#d4ac0d", "#58a55c", "#1e8449")
+THEMES = ("auto", "light", "dark")
+THEME_LABELS = {"auto": "自動", "light": "淺色", "dark": "深色"}
+PALETTES = {
+    "light": {"bg": "#f6f8fa", "card": "#ffffff", "fg": "#1f2328", "muted": "#57606a", "line": "#d0d7de",
+              "track": "#eaeef2", "pursue": "#1e8449", "validate-first": "#b7791f", "pass": "#c0392b", "link": "#0969da"},
+    "dark": {"bg": "#0d1117", "card": "#161b22", "fg": "#e6edf3", "muted": "#9198a1", "line": "#30363d",
+             "track": "#262c36", "pursue": "#3fb950", "validate-first": "#d29922", "pass": "#f85149", "link": "#4493f8"},
+}
 
 
 class CliError(Exception):
@@ -66,36 +74,56 @@ def read_json(path: Path, what: str) -> Any:
         raise CliError("INVALID_JSON", f"{what}不是有效 JSON（{path} 第 {exc.lineno} 行）") from None
 
 
-def resolve_output_root(output_dir: str | None) -> dict[str, Any]:
-    """Pick the report root: --output-dir, then config output_root, then the platform default."""
+def config_location() -> tuple[Path, bool]:
     override = os.environ.get(CONFIG_ENV)
     config_path = Path(override).expanduser() if override else default_config_path()
     config_exists = config_path.is_file()
     if override and not config_exists:
         raise CliError("CONFIG_NOT_FOUND", f"{CONFIG_ENV} 指向的設定檔不存在：{config_path}")
+    return config_path, config_exists
+
+
+def load_config(config_path: Path) -> dict[str, Any]:
+    """Read and validate every config field, so one bad value is reported whichever command runs."""
+    config = read_json(config_path, "設定檔")
+    if not isinstance(config, dict) or config.get("schema_version") != SCHEMA_VERSION:
+        raise CliError("INVALID_CONFIG", f"設定檔需為物件且 schema_version 為 {SCHEMA_VERSION}：{config_path}")
+    unknown = sorted(set(config) - {"schema_version", "output_root", "theme"})
+    if unknown:
+        raise CliError("INVALID_CONFIG", f"設定檔有未知欄位 {unknown}：{config_path}")
+    value = config.get("output_root")
+    if value is not None and (not isinstance(value, str) or not value.strip()):
+        raise CliError("INVALID_CONFIG", f"output_root 必須是非空字串：{config_path}")
+    if config.get("theme", "auto") not in THEMES:
+        raise CliError("INVALID_CONFIG", f"theme 必須是 {'、'.join(THEMES)} 之一：{config_path}")
+    return config
+
+
+def resolve_output_root(output_dir: str | None) -> dict[str, Any]:
+    """Pick the report root: --output-dir, then config output_root, then the platform default."""
+    config_path, config_exists = config_location()
     result = {"schema_version": SCHEMA_VERSION, "config_path": str(config_path), "config_exists": config_exists}
     if output_dir:
         root, source = Path(output_dir).expanduser(), "argument"
         root = root if root.is_absolute() else Path.cwd() / root
-    elif config_exists:
-        config = read_json(config_path, "設定檔")
-        if not isinstance(config, dict) or config.get("schema_version") != SCHEMA_VERSION:
-            raise CliError("INVALID_CONFIG", f"設定檔需為物件且 schema_version 為 {SCHEMA_VERSION}：{config_path}")
-        unknown = sorted(set(config) - {"schema_version", "output_root"})
-        if unknown:
-            raise CliError("INVALID_CONFIG", f"設定檔有未知欄位 {unknown}：{config_path}")
-        value = config.get("output_root")
+    else:
+        value = load_config(config_path).get("output_root") if config_exists else None
         if value is None:
             root, source = default_data_root(), "default"
-        elif not isinstance(value, str) or not value.strip():
-            raise CliError("INVALID_CONFIG", f"output_root 必須是非空字串：{config_path}")
         else:
             root, source = Path(value).expanduser(), "config"
             root = root if root.is_absolute() else (config_path.parent / root).resolve()
-    else:
-        root, source = default_data_root(), "default"
     result.update(output_root=str(root), source=source)
     return result
+
+
+def resolve_theme(theme: str | None) -> tuple[str, str]:
+    """Pick the report's initial theme: --theme, then config theme, then auto (follow the system)."""
+    if theme:
+        return theme, "argument"
+    config_path, config_exists = config_location()
+    value = load_config(config_path).get("theme") if config_exists else None
+    return (value, "config") if value else ("auto", "default")
 
 
 def slugify(text: str) -> str:
@@ -281,7 +309,7 @@ def validate_assessment(data: Any) -> list[str]:
     return c.errors
 
 
-def render_svg(data: dict[str, Any]) -> str:
+def render_svg(data: dict[str, Any], theme: str = "auto") -> str:
     label_w, track_w, row_h, top, pad = 210, 420, 40, 64, 16
     width = pad + label_w + track_w + 90 + pad
     rows = data["dimensions"]
@@ -290,27 +318,32 @@ def render_svg(data: dict[str, Any]) -> str:
     high = data.get("axis_high_label", "推薦")
     x0 = pad + label_w
     title = f"{data['idea']}：{VERDICTS[data['verdict']]}"
+    p = PALETTES["dark" if theme == "dark" else "light"]
+    bg = p["bg"] if theme == "dark" else p["card"]
+    dark = PALETTES["dark"]
+    style = (f'<style>@media (prefers-color-scheme: dark){{.bg{{fill:{dark["bg"]}}}.label{{fill:{dark["fg"]}}}'
+             f'.track{{fill:{dark["track"]}}}.meta{{fill:{dark["muted"]}}}}}</style>') if theme == "auto" else ""
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" class="chart" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" font-family="system-ui, sans-serif" role="img">',
+        f'viewBox="0 0 {width} {height}" font-family="system-ui, sans-serif" role="img">' + style,
         f"<title>{escape(title)}</title>",
-        f'<rect class="bg" width="{width}" height="{height}" fill="#ffffff"/>',
-        f'<text class="label" x="{pad}" y="30" font-size="18" font-weight="600" fill="#1f2328">{escape(title)}</text>',
+        f'<rect class="bg" width="{width}" height="{height}" fill="{bg}"/>',
+        f'<text class="label" x="{pad}" y="30" font-size="18" font-weight="600" fill="{p["fg"]}">{escape(title)}</text>',
     ]
     for index, item in enumerate(rows):
         y = top + index * row_h
         bar_w = track_w * item["score"] / data["scale_max"]
         parts += [
-            f'<text class="label" x="{x0 - 12}" y="{y + 19}" font-size="14" text-anchor="end" fill="#1f2328">{escape(item["label"])}</text>',
-            f'<rect class="track" x="{x0}" y="{y + 4}" width="{track_w}" height="22" rx="4" fill="#eaeef2"/>',
+            f'<text class="label" x="{x0 - 12}" y="{y + 19}" font-size="14" text-anchor="end" fill="{p["fg"]}">{escape(item["label"])}</text>',
+            f'<rect class="track" x="{x0}" y="{y + 4}" width="{track_w}" height="22" rx="4" fill="{p["track"]}"/>',
             f'<rect class="bar" x="{x0}" y="{y + 4}" width="{bar_w:.1f}" height="22" rx="4" fill="{COLORS[item["score"]]}"/>',
-            f'<text class="meta" x="{x0 + track_w + 10}" y="{y + 20}" font-size="13" fill="#57606a">'
+            f'<text class="meta" x="{x0 + track_w + 10}" y="{y + 20}" font-size="13" fill="{p["muted"]}">'
             f'{item["score"]}/{data["scale_max"]}・信心{CONFIDENCE[item["confidence"]]}</text>',
         ]
     axis_y = top + row_h * len(rows) + 18
     parts += [
-        f'<text class="meta" x="{x0}" y="{axis_y}" font-size="12" fill="#57606a">← {escape(low)}</text>',
-        f'<text class="meta" x="{x0 + track_w}" y="{axis_y}" font-size="12" text-anchor="end" fill="#57606a">{escape(high)} →</text>',
+        f'<text class="meta" x="{x0}" y="{axis_y}" font-size="12" fill="{p["muted"]}">← {escape(low)}</text>',
+        f'<text class="meta" x="{x0 + track_w}" y="{axis_y}" font-size="12" text-anchor="end" fill="{p["muted"]}">{escape(high)} →</text>',
         "</svg>",
     ]
     return "\n".join(parts) + "\n"
@@ -325,16 +358,31 @@ def html_text(value: str) -> str:
     return CITATION.sub(r'<a class="cite" href="#src-\1">[\1]</a>', escape(value))
 
 
-HTML_STYLE = """
-:root{--bg:#f6f8fa;--card:#ffffff;--fg:#1f2328;--muted:#57606a;--line:#d0d7de;--track:#eaeef2;
---pursue:#1e8449;--validate-first:#b7791f;--pass:#c0392b;--link:#0969da}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0d1117;--card:#161b22;--fg:#e6edf3;
---muted:#9198a1;--line:#30363d;--track:#262c36;--pursue:#3fb950;--validate-first:#d29922;--pass:#f85149;--link:#4493f8}}
+def palette_css(name: str) -> str:
+    return f"color-scheme:{name};" + ";".join(f"--{key}:{value}" for key, value in PALETTES[name].items())
+
+
+# The theme switch is three radio buttons read by :has(), so the report stays script-free.
+# Browsers without :has() ignore those rules and keep following the system setting.
+THEME_STYLE = (
+    f":root{{{palette_css('light')}}}\n"
+    f"@media (prefers-color-scheme: dark){{:root{{{palette_css('dark')}}}}}\n"
+    f":root:has(#theme-light:checked){{{palette_css('light')}}}\n"
+    f":root:has(#theme-dark:checked){{{palette_css('dark')}}}\n"
+)
+
+HTML_STYLE = THEME_STYLE + """
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif}
 main{max-width:960px;margin:0 auto;padding:24px 16px 48px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
 header h1{font-size:1.6rem;line-height:1.3;margin:0 0 4px}
 header p{margin:0;color:var(--muted)}
+.theme{display:flex;border:1px solid var(--line);border-radius:999px;padding:2px;background:var(--card);margin:0}
+.theme input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.theme label{padding:4px 12px;border-radius:999px;cursor:pointer;color:var(--muted);font-size:.9rem;white-space:nowrap}
+.theme label:has(:checked){background:var(--track);color:var(--fg);font-weight:600}
+.theme label:has(:focus-visible){outline:2px solid var(--link);outline-offset:1px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-top:16px}
 .verdict{border-left:6px solid var(--v)}
 .verdict .label{font-size:1.4rem;font-weight:700;color:var(--v)}
@@ -388,7 +436,16 @@ def html_bars(data: dict[str, Any]) -> str:
             f'<div class="axis"><span>← {low}</span><span>{high} →</span></div>')
 
 
-def render_html(data: dict[str, Any]) -> str:
+def html_theme_switch(theme: str) -> str:
+    options = "".join(
+        f'<label><input type="radio" name="theme" id="theme-{name}" value="{name}"'
+        + (" checked" if name == theme else "") + f">{THEME_LABELS[name]}</label>"
+        for name in THEMES
+    )
+    return f'<fieldset class="theme" aria-label="顯示主題">{options}</fieldset>'
+
+
+def render_html(data: dict[str, Any], theme: str = "auto") -> str:
     verdict = data["verdict"]
     strong, weak = strongest_and_weakest(data)
     dims = "".join(
@@ -445,7 +502,7 @@ def render_html(data: dict[str, Any]) -> str:
         "<!doctype html>\n"
         f'<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{title}</title><style>{HTML_STYLE}</style></head><body><main>"
-        f"<header><h1>{title}</h1><p>想法評估・{data['date']}</p></header>"
+        f"<header><div><h1>{title}</h1><p>想法評估・{data['date']}</p></div>{html_theme_switch(theme)}</header>"
         f'<section class="card verdict" style="--v:var(--{verdict})"><div class="label">{VERDICTS[verdict]}</div>'
         f"<p>{html_text(data['verdict_reason'])}</p>"
         f'<div class="extremes"><span>最強　<b>{escape("、".join(strong))}</b></span>'
@@ -507,13 +564,15 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
     if errors:
         raise CliError("INVALID_ASSESSMENT", "評估檔不符合 assessment-v1：" + "；".join(errors))
     out = Path(args.output_dir).expanduser().resolve() if args.output_dir else source.parent
+    theme, theme_source = resolve_theme(args.theme)
     out.mkdir(parents=True, exist_ok=True)
-    svg_text = render_svg(data)
+    svg_text = render_svg(data, theme)
     files = {"svg": out / "chart.svg", "html": out / "report.html", "markdown": out / "report.md"}
     files["svg"].write_text(svg_text, encoding="utf-8", newline="\n")
-    files["html"].write_text(render_html(data), encoding="utf-8", newline="\n")
+    files["html"].write_text(render_html(data, theme), encoding="utf-8", newline="\n")
     files["markdown"].write_text(render_markdown(data), encoding="utf-8", newline="\n")
-    return {"schema_version": SCHEMA_VERSION, **{key: str(path) for key, path in files.items()}}
+    return {"schema_version": SCHEMA_VERSION, **{key: str(path) for key, path in files.items()},
+            "theme": theme, "theme_source": theme_source}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -530,6 +589,7 @@ def build_parser() -> argparse.ArgumentParser:
     render = sub.add_parser("render", help="驗證 assessment.json 並產生 report.html、report.md 與 chart.svg")
     render.add_argument("assessment", help="assessment-v1 JSON 檔")
     render.add_argument("--output-dir", help="輸出資料夾，預設與 assessment.json 相同")
+    render.add_argument("--theme", choices=THEMES, help="報告開啟時的主題，覆蓋設定檔 theme；預設 auto（跟隨系統）")
     render.set_defaults(func=cmd_render)
     return parser
 
