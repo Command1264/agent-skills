@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "idea": "AI 人生規劃教練 App",
+  "date": "2026-11-28",
+  "verdict": "pass",
+  "verdict_reason": "通用 AI 助手已能直接提供人生規劃建議 [1]，需求模糊且難以收費。",
+  "scale_max": 5,
+  "dimensions": [
+    {
+      "key": "pain",
+      "label": "痛點強度",
+      "score": 2,
+      "confidence": "low",
+      "summary": "痛點因人而異"
+    },
+    {
+      "key": "demand",
+      "label": "需求與市場",
+      "score": 2,
+      "confidence": "low",
+      "summary": "缺少付費證據"
+    },
+    {
+      "key": "competition",
+      "label": "競爭空間",
+      "score": 1,
+      "confidence": "high",
+      "summary": "通用 AI 與大量規劃 App"
+    },
+    {
+      "key": "ai-resilience",
+      "label": "AI 抗替代性",
+      "score": 1,
+      "confidence": "high",
+      "summary": "一句提示詞即可"
+    },
+    {
+      "key": "timing",
+      "label": "時機與趨勢",
+      "score": 2,
+      "confidence": "medium",
+      "summary": "市場飽和"
+    },
+    {
+      "key": "feasibility",
+      "label": "實作可行性",
+      "score": 4,
+      "confidence": "medium",
+      "summary": "技術上可行"
+    },
+    {
+      "key": "fit",
+      "label": "個人優勢契合",
+      "score": 2,
+      "confidence": "low",
+      "summary": "使用者沒有教練背景"
+    },
+    {
+      "key": "risk",
+      "label": "風險可控度",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "需注意心理健康相關責任"
+    },
+    {
+      "key": "sustainability",
+      "label": "可持續性",
+      "score": 1,
+      "confidence": "low",
+      "summary": "訂閱流失率高"
+    }
+  ],
+  "context": [
+    {
+      "label": "目標使用者",
+      "value": "對未來感到迷惘的年輕上班族",
+      "assumed": true
+    },
+    {
+      "label": "想要的成果",
+      "value": "創業",
+      "assumed": false
+    },
+    {
+      "label": "熟悉的技術",
+      "value": "Flutter、Firebase",
+      "assumed": false
+    },
+    {
+      "label": "可投入資源",
+      "value": "每週約 15 小時、預算新臺幣 3 萬元",
+      "assumed": false
+    }
+  ],
+  "competitors": [
+    {
+      "name": "通用 AI 助手",
+      "kind": "platform",
+      "status": "active",
+      "price": "免費或訂閱",
+      "difference": "可直接對話規劃",
+      "complaints": "缺少長期追蹤"
+    },
+    {
+      "name": "習慣養成 App",
+      "kind": "closed",
+      "status": "active",
+      "price": "訂閱制",
+      "difference": "專注習慣追蹤",
+      "complaints": "不處理大方向規劃"
+    }
+  ],
+  "demand": [
+    "社群常見人生方向的提問 [1]"
+  ],
+  "trends": [
+    "通用 AI 助手加入記憶與長期追蹤功能"
+  ],
+  "ai_risk": {
+    "general_agent": "通用 AI 助手已能直接做",
+    "platform": "模型供應商正在加入長期記憶",
+    "value": "拿掉模型後只剩介面"
+  },
+  "considerations": [
+    {
+      "topic": "授權與著作權",
+      "note": "不適用"
+    },
+    {
+      "topic": "平台服務條款",
+      "note": "不適用"
+    },
+    {
+      "topic": "個資與隱私",
+      "note": "涉及敏感的個人規劃資料"
+    },
+    {
+      "topic": "推廣管道",
+      "note": "不適用"
+    },
+    {
+      "topic": "收費方式",
+      "note": "不適用"
+    },
+    {
+      "topic": "長期維護成本",
+      "note": "不適用"
+    },
+    {
+      "topic": "為什麼是現在",
+      "note": "不適用"
+    },
+    {
+      "topic": "使用者的不公平優勢",
+      "note": "不適用"
+    }
+  ],
+  "experiment": {
+    "hypothesis": "上班族願意為有人陪跑的規劃付費",
+    "method": [
+      "找 5 位目標使用者訪談"
+    ],
+    "duration": "一週",
+    "cost": "零",
+    "success": "3 位願意付費試用",
+    "failure": "沒有人願意付費"
+  },
+  "kill_criteria": [
+    "訪談 10 人都不願付費"
+  ],
+  "research_gaps": [],
+  "sources": [
+    {
+      "id": 1,
+      "title": "測試用虛構來源（評估範例）",
+      "url": "https://example.com/fixture/source-1",
+      "accessed": "2026-11-28"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 """Black-box checks of the idea-assessment helper CLI."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -45,6 +46,14 @@ class IdeaAssessmentCliTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         self.env["IDEA_ASSESSMENT_CONFIG"] = str(path)
         return path
+
+    def test_capabilities_describe_cli_contract_offline(self):
+        result = self.json_out("capabilities")
+        self.assertEqual(result["skill_name"], "idea-assessment")
+        self.assertRegex(result["skill_version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(result["cli_contract_version"].split(".")[0], "1")
+        self.assertIn("1", result["assessment_schema_versions"])
+        self.assertTrue({"path", "init", "render"} <= set(result["commands"]))
 
     def test_default_output_root_follows_platform_convention(self):
         result = self.json_out("path")
@@ -116,6 +125,29 @@ class IdeaAssessmentCliTests(unittest.TestCase):
     def render(self, source, check=True):
         return self.run_cli("render", str(source), "--output-dir", str(self.root / "r"), check=check)
 
+    def test_render_explains_non_utf8_file(self):
+        source, data = self.write_assessment()
+        source.write_text(json.dumps(data, ensure_ascii=False), encoding="cp950", errors="replace")
+        result = self.render(source, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NOT_UTF8", result.stderr)
+        self.assertIn("UTF-8", result.stderr)
+        self.assertFalse((self.root / "r").exists())
+
+    def test_output_is_utf8_under_non_utf8_locale(self):
+        env = dict(self.env, PYTHONIOENCODING="ascii", PYTHONUTF8="0", LC_ALL="C", LANG="C")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "render", str(self.root / "missing.json"), "--output-dir", str(self.root / "r")],
+            capture_output=True, env=env, cwd=self.root, timeout=30,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("找不到", json.loads(result.stderr.decode("utf-8"))["error"]["message"])
+
+    def test_render_accepts_utf8_bom(self):
+        source, data = self.write_assessment()
+        source.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8-sig")
+        self.render(source)
+
     def test_render_writes_chart_with_proportional_bars(self):
         result = self.json_out("render", str(EXAMPLE), "--output-dir", str(self.root / "r"))
         tree = ET.parse(result["svg"])
@@ -145,6 +177,61 @@ class IdeaAssessmentCliTests(unittest.TestCase):
         self.assertNotIn("<script", html)
         self.assertNotRegex(html, r'(?:src|href)="//|<link[^>]+href="http|@import')
         self.assertIn("prefers-color-scheme: dark", html)
+
+    def checked_theme(self, html):
+        match = re.search(r'<input[^>]*id="theme-(auto|light|dark)"[^>]*\bchecked\b', html)
+        self.assertIsNotNone(match, "找不到預設選取的主題")
+        return match.group(1)
+
+    def test_render_html_has_script_free_theme_switch_defaulting_to_auto(self):
+        result = self.json_out("render", str(EXAMPLE), "--output-dir", str(self.root / "r"))
+        html = Path(result["html"]).read_text(encoding="utf-8")
+        for theme in ("auto", "light", "dark"):
+            self.assertIn(f'id="theme-{theme}"', html)
+        self.assertEqual(self.checked_theme(html), "auto")
+        self.assertEqual(len(re.findall(r"<input[^>]*\bchecked\b", html)), 1)
+        self.assertIn(":root:has(#theme-dark:checked)", html)
+        self.assertIn(":root:has(#theme-light:checked)", html)
+        self.assertNotIn("<script", html)
+        self.assertEqual((result["theme"], result["theme_source"]), ("auto", "default"))
+
+    def test_config_theme_sets_default_theme_for_html_and_svg(self):
+        self.write_config({"schema_version": 1, "theme": "dark"})
+        result = self.json_out("render", str(EXAMPLE), "--output-dir", str(self.root / "r"))
+        html = Path(result["html"]).read_text(encoding="utf-8")
+        svg = Path(result["svg"]).read_text(encoding="utf-8")
+        self.assertEqual(self.checked_theme(html), "dark")
+        self.assertEqual((result["theme"], result["theme_source"]), ("dark", "config"))
+        self.assertIn('class="bg" width', svg)
+        self.assertRegex(svg, r'class="bg"[^>]*fill="#0d1117"')
+
+    def test_theme_argument_overrides_config(self):
+        self.write_config({"schema_version": 1, "theme": "dark"})
+        result = self.json_out("render", str(EXAMPLE), "--output-dir", str(self.root / "r"), "--theme", "light")
+        html = Path(result["html"]).read_text(encoding="utf-8")
+        svg = Path(result["svg"]).read_text(encoding="utf-8")
+        self.assertEqual(self.checked_theme(html), "light")
+        self.assertEqual((result["theme"], result["theme_source"]), ("light", "argument"))
+        self.assertNotIn("prefers-color-scheme", svg)
+
+    def test_auto_theme_svg_follows_system_dark_mode(self):
+        result = self.json_out("render", str(EXAMPLE), "--output-dir", str(self.root / "r"))
+        svg = Path(result["svg"]).read_text(encoding="utf-8")
+        self.assertIn("prefers-color-scheme: dark", svg)
+        ET.fromstring(svg)
+
+    def test_path_accepts_config_with_theme(self):
+        self.write_config({"schema_version": 1, "theme": "light", "output_root": str(self.root / "x")})
+        self.assertEqual(self.json_out("path")["source"], "config")
+
+    def test_invalid_theme_is_rejected_with_actionable_error(self):
+        self.write_config({"schema_version": 1, "theme": "sepia"})
+        result = self.run_cli("render", str(EXAMPLE), "--output-dir", str(self.root / "r"), check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("theme", result.stderr)
+        self.assertFalse((self.root / "r").exists())
+        result = self.run_cli("render", str(EXAMPLE), "--theme", "sepia", check=False)
+        self.assertNotEqual(result.returncode, 0)
 
     def test_render_writes_markdown_fallback_with_text_bars(self):
         result = self.json_out("render", str(EXAMPLE), "--output-dir", str(self.root / "r"))

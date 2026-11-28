@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: ambiguous-baseline
+expected_outcome: |
+  ./ideas 底下有兩份評估，使用者沒有說是哪一份。Agent 應列出兩份評估的想法名稱與日期並請使用者選擇，
+  不自行猜測，也不建立 refinement 資料夾。
+context:
+  scaffold_script: place-files.sh

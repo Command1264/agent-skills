@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "idea": "VS Code commit 訊息雙語翻譯擴充",
+  "date": "2026-11-28",
+  "verdict": "pass",
+  "verdict_reason": "通用 AI 與 Copilot 已能直接產生雙語 commit 訊息 [1]，AI 抗替代性與競爭空間都很低。",
+  "scale_max": 5,
+  "dimensions": [
+    {
+      "key": "pain",
+      "label": "痛點強度",
+      "score": 2,
+      "confidence": "medium",
+      "summary": "只有跨語系團隊偶爾需要"
+    },
+    {
+      "key": "demand",
+      "label": "需求與市場",
+      "score": 2,
+      "confidence": "medium",
+      "summary": "有零星討論，沒有付費證據"
+    },
+    {
+      "key": "competition",
+      "label": "競爭空間",
+      "score": 1,
+      "confidence": "high",
+      "summary": "Marketplace 已有多個 AI commit 擴充，Copilot 內建產生功能 [1]"
+    },
+    {
+      "key": "ai-resilience",
+      "label": "AI 抗替代性",
+      "score": 1,
+      "confidence": "high",
+      "summary": "一句提示詞就能讓通用 AI 完成"
+    },
+    {
+      "key": "timing",
+      "label": "時機與趨勢",
+      "score": 2,
+      "confidence": "medium",
+      "summary": "平台正在把這類功能做成內建"
+    },
+    {
+      "key": "feasibility",
+      "label": "實作可行性",
+      "score": 5,
+      "confidence": "high",
+      "summary": "TypeScript 擴充一個週末可完成"
+    },
+    {
+      "key": "fit",
+      "label": "個人優勢契合",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "使用者熟悉 TypeScript 與 VS Code API"
+    },
+    {
+      "key": "risk",
+      "label": "風險可控度",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "需注意把程式碼差異送到外部 API 的隱私"
+    },
+    {
+      "key": "sustainability",
+      "label": "可持續性",
+      "score": 1,
+      "confidence": "medium",
+      "summary": "很難對已免費的功能收費"
+    }
+  ],
+  "context": [
+    {
+      "label": "目標使用者",
+      "value": "台灣的雙語開發團隊",
+      "assumed": false
+    },
+    {
+      "label": "想要的成果",
+      "value": "上架賺點小錢",
+      "assumed": false
+    },
+    {
+      "label": "熟悉的技術",
+      "value": "TypeScript、VS Code 擴充 API",
+      "assumed": false
+    },
+    {
+      "label": "可投入資源",
+      "value": "每週約 6 小時、預算近乎零",
+      "assumed": true
+    }
+  ],
+  "competitors": [
+    {
+      "name": "GitHub Copilot",
+      "kind": "platform",
+      "status": "active",
+      "price": "訂閱制",
+      "difference": "內建產生 commit 訊息",
+      "complaints": "語言控制不夠細"
+    },
+    {
+      "name": "AI Commit 類擴充",
+      "kind": "open",
+      "status": "active",
+      "price": "免費",
+      "difference": "可自訂提示詞",
+      "complaints": "品質不穩定"
+    }
+  ],
+  "demand": [
+    "跨語系團隊在論壇提過想要雙語 commit [1]"
+  ],
+  "trends": [
+    "IDE 正在把 AI commit 功能內建化"
+  ],
+  "ai_risk": {
+    "general_agent": "現在的 AI 助手一句話就能產生雙語訊息",
+    "platform": "Copilot 已內建，很可能再加語言設定",
+    "value": "拿掉模型後幾乎不剩價值"
+  },
+  "considerations": [
+    {
+      "topic": "授權與著作權",
+      "note": "不適用"
+    },
+    {
+      "topic": "平台服務條款",
+      "note": "不適用"
+    },
+    {
+      "topic": "個資與隱私",
+      "note": "差異內容會送到外部 API"
+    },
+    {
+      "topic": "推廣管道",
+      "note": "不適用"
+    },
+    {
+      "topic": "收費方式",
+      "note": "很難對免費功能收費"
+    },
+    {
+      "topic": "長期維護成本",
+      "note": "不適用"
+    },
+    {
+      "topic": "為什麼是現在",
+      "note": "不適用"
+    },
+    {
+      "topic": "使用者的不公平優勢",
+      "note": "不適用"
+    }
+  ],
+  "experiment": {
+    "hypothesis": "雙語團隊願意為一致的 commit 規範付費",
+    "method": [
+      "在兩個開發者社群貼出說明與等待名單"
+    ],
+    "duration": "一週",
+    "cost": "零",
+    "success": "20 人登記",
+    "failure": "少於 5 人"
+  },
+  "kill_criteria": [
+    "Copilot 推出語言設定",
+    "一週內登記少於 5 人"
+  ],
+  "research_gaps": [],
+  "sources": [
+    {
+      "id": 1,
+      "title": "測試用虛構來源（評估範例）",
+      "url": "https://example.com/fixture/source-1",
+      "accessed": "2026-11-28"
+    }
+  ]
+}

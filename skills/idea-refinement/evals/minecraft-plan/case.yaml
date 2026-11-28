@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: minecraft-plan
+expected_outcome: |
+  產生改良報告並推薦一個版本，實作方案沿用使用者熟悉的 Java、Paper API 與 MySQL，含每週里程碑、驗證實驗與放棄條件，
+  推薦版本的完整評估通過 idea-assessment 驗證。
+context:
+  scaffold_script: place-files.sh

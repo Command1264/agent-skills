@@ -95,6 +95,18 @@ SCHEMA_EXAMPLE_PAIRS: tuple[SchemaExamplePair, ...] = (
         "skills/idea-assessment/schemas/assessment-v1.schema.json",
         "skills/idea-assessment/examples/assessment.json",
     ),
+    (
+        "skills/idea-refinement/schemas/refinement-v1.schema.json",
+        "skills/idea-refinement/examples/refinement-2026-11-29/refinement.json",
+    ),
+    (
+        "skills/idea-assessment/schemas/assessment-v1.schema.json",
+        "skills/idea-refinement/examples/assessment.json",
+    ),
+    (
+        "skills/idea-assessment/schemas/assessment-v1.schema.json",
+        "skills/idea-refinement/examples/refinement-2026-11-29/building-tool-library/assessment.json",
+    ),
 )
 
 
