@@ -2,6 +2,13 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [Unreleased]
+
+### Added
+
+- `capabilities` 指令：離線回報 Skill 版本、CLI 契約版本（1.0.0）、支援的評估檔版本與指令，
+  供 `idea-refinement` 等相依 Skill 確認相容性。
+
 ## [1.0.0] - 2026-11-28
 
 ### Added

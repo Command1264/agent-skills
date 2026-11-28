@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: vscode-low-scores
+expected_outcome: |
+  在原評估資料夾建立 refinement-<日期> 資料夾，refinement.json 通過 render，產生 report.html。版本針對 AI 抗替代性、
+  競爭空間與可持續性等低分面向，至少兩種改變幅度，每個版本寫出代價。沒有證據時不硬拉高分數；
+  若都不比原案好，誠實建議維持原案或放棄。
+context:
+  scaffold_script: place-files.sh

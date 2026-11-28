@@ -1,0 +1,6 @@
+interface:
+  display_name: "Idea Refinement"
+  short_description: "以想法評估為原點延伸出多個改良版本，重新預估分數與代價，推薦一個版本並給出實作方案與改良前後對照報告"
+
+policy:
+  allow_implicit_invocation: true

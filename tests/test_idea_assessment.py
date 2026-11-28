@@ -46,6 +46,14 @@ class IdeaAssessmentCliTests(unittest.TestCase):
         self.env["IDEA_ASSESSMENT_CONFIG"] = str(path)
         return path
 
+    def test_capabilities_describe_cli_contract_offline(self):
+        result = self.json_out("capabilities")
+        self.assertEqual(result["skill_name"], "idea-assessment")
+        self.assertRegex(result["skill_version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(result["cli_contract_version"].split(".")[0], "1")
+        self.assertIn("1", result["assessment_schema_versions"])
+        self.assertTrue({"path", "init", "render"} <= set(result["commands"]))
+
     def test_default_output_root_follows_platform_convention(self):
         result = self.json_out("path")
         if sys.platform == "win32":
