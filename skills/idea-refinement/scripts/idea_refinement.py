@@ -18,7 +18,7 @@ from typing import Any, Callable
 from xml.sax.saxutils import escape
 
 SCHEMA_VERSION = 1
-SKILL_VERSION = "1.0.0"
+SKILL_VERSION = "1.0.1"
 CLI_CONTRACT_VERSION = "1.0.0"
 APP_DIR = Path("command1264-skills") / "idea-refinement"
 CONFIG_ENV = "IDEA_REFINEMENT_CONFIG"
