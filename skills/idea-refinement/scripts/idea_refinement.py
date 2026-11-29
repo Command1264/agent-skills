@@ -173,7 +173,16 @@ def require_dependency() -> dict[str, Any]:
 
 def baseline_file(value: str) -> Path:
     path = Path(value).expanduser().resolve()
-    return path / "assessment.json" if path.is_dir() else path
+    if not path.is_dir():
+        return path
+    if not (path / "assessment.json").is_file():
+        ideas = sorted((c.name for c in path.iterdir() if (c / "assessment.json").is_file()), reverse=True)
+        if ideas:
+            shown = "、".join(ideas[:5]) + ("…" if len(ideas) > 5 else "")
+            raise CliError("NOT_AN_ASSESSMENT_FOLDER",
+                           f"{path} 是放多份評估的資料夾，不是單一評估：--assessment 請指定其中一個想法資料夾"
+                           f"（{shown}）；要列出全部評估時，不帶 --assessment 執行 locate")
+    return path / "assessment.json"
 
 
 def load_baseline(path: Path) -> dict[str, Any]:
