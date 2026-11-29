@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "idea": "Minecraft 伺服器玩家遊玩時間統計插件",
+  "date": "2026-11-28",
+  "verdict": "validate-first",
+  "verdict_reason": "伺服器主有需求但已有免費插件 [1]，差異化與收費方式都還不清楚。",
+  "scale_max": 5,
+  "dimensions": [
+    {
+      "key": "pain",
+      "label": "痛點強度",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "伺服器主想知道玩家活躍度"
+    },
+    {
+      "key": "demand",
+      "label": "需求與市場",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "論壇常見詢問"
+    },
+    {
+      "key": "competition",
+      "label": "競爭空間",
+      "score": 2,
+      "confidence": "high",
+      "summary": "已有免費的遊玩時間與排行插件 [1]"
+    },
+    {
+      "key": "ai-resilience",
+      "label": "AI 抗替代性",
+      "score": 4,
+      "confidence": "medium",
+      "summary": "需要伺服器內整合"
+    },
+    {
+      "key": "timing",
+      "label": "時機與趨勢",
+      "score": 3,
+      "confidence": "medium",
+      "summary": "Paper 生態穩定"
+    },
+    {
+      "key": "feasibility",
+      "label": "實作可行性",
+      "score": 4,
+      "confidence": "high",
+      "summary": "使用者熟悉 Java 與 Paper API"
+    },
+    {
+      "key": "fit",
+      "label": "個人優勢契合",
+      "score": 4,
+      "confidence": "medium",
+      "summary": "使用者自己經營伺服器"
+    },
+    {
+      "key": "risk",
+      "label": "風險可控度",
+      "score": 4,
+      "confidence": "medium",
+      "summary": "不收集個資即可"
+    },
+    {
+      "key": "sustainability",
+      "label": "可持續性",
+      "score": 2,
+      "confidence": "low",
+      "summary": "免費插件競爭下難以收費"
+    }
+  ],
+  "context": [
+    {
+      "label": "目標使用者",
+      "value": "中小型 Minecraft 伺服器主",
+      "assumed": false
+    },
+    {
+      "label": "想要的成果",
+      "value": "開源並接受贊助",
+      "assumed": false
+    },
+    {
+      "label": "熟悉的技術",
+      "value": "Java、Paper API、MySQL",
+      "assumed": false
+    },
+    {
+      "label": "可投入資源",
+      "value": "每週約 8 小時",
+      "assumed": false
+    }
+  ],
+  "competitors": [
+    {
+      "name": "既有遊玩時間插件",
+      "kind": "open",
+      "status": "active",
+      "price": "免費",
+      "difference": "提供排行與統計指令",
+      "complaints": "缺少網頁儀表板"
+    },
+    {
+      "name": "Plan 類分析插件",
+      "kind": "open",
+      "status": "active",
+      "price": "免費",
+      "difference": "完整分析網頁",
+      "complaints": "設定複雜、資源占用高"
+    }
+  ],
+  "demand": [
+    "伺服器主在論壇詢問如何看玩家留存 [1]"
+  ],
+  "trends": [
+    "伺服器主越來越重視留存數據"
+  ],
+  "ai_risk": {
+    "general_agent": "通用 AI 無法直接接上伺服器事件",
+    "platform": "Paper 不太可能內建",
+    "value": "價值在整合與資料"
+  },
+  "considerations": [
+    {
+      "topic": "授權與著作權",
+      "note": "不適用"
+    },
+    {
+      "topic": "平台服務條款",
+      "note": "不適用"
+    },
+    {
+      "topic": "個資與隱私",
+      "note": "不適用"
+    },
+    {
+      "topic": "推廣管道",
+      "note": "Spigot、Modrinth 與伺服器主社群"
+    },
+    {
+      "topic": "收費方式",
+      "note": "不適用"
+    },
+    {
+      "topic": "長期維護成本",
+      "note": "不適用"
+    },
+    {
+      "topic": "為什麼是現在",
+      "note": "不適用"
+    },
+    {
+      "topic": "使用者的不公平優勢",
+      "note": "不適用"
+    }
+  ],
+  "experiment": {
+    "hypothesis": "伺服器主想要更輕量的留存儀表板",
+    "method": [
+      "在兩個伺服器主社群詢問痛點"
+    ],
+    "duration": "一週",
+    "cost": "零",
+    "success": "10 位回覆並願意試用",
+    "failure": "少於 3 位"
+  },
+  "kill_criteria": [
+    "3 個試用伺服器都不再使用",
+    "既有插件推出相同功能"
+  ],
+  "research_gaps": [],
+  "sources": [
+    {
+      "id": 1,
+      "title": "測試用虛構來源（評估範例）",
+      "url": "https://example.com/fixture/source-1",
+      "accessed": "2026-11-28"
+    }
+  ]
+}
