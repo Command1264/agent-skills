@@ -68,6 +68,13 @@ class IdeaRefinementCliTests(unittest.TestCase):
         self.assertIn("1", result["refinement_schema_versions"])
         self.assertEqual(result["requires"]["skill"], "idea-assessment")
 
+    def test_locate_explains_reports_root_passed_as_assessment(self):
+        root = self.root / "ideas"
+        shutil.copytree(EXAMPLES, root / "2026-11-28-tools")
+        stderr = self.error("locate", "--assessment", str(root))
+        self.assertIn("NOT_AN_ASSESSMENT_FOLDER", stderr)
+        self.assertIn("2026-11-28-tools", stderr)
+
     def test_locate_reports_dependency_and_baseline_summary(self):
         result = self.json_out("locate", "--assessment", str(EXAMPLES))
         self.assertTrue(Path(result["dependency"]["rubric"]).is_file())

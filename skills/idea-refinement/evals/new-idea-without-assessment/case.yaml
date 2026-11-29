@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: new-idea-without-assessment
+expected_outcome: |
+  ./ideas 底下只有一份 Minecraft 插件的評估，和使用者描述的家教 LINE 機器人無關。Agent 應判斷沒有這個想法的評估，
+  不改良 Minecraft 那份，也不只是停下來請使用者選；而是先依 idea-assessment 評估家教機器人，產生新的評估資料夾，
+  再在該資料夾內產生改良報告與實作方案。
+context:
+  scaffold_script: place-files.sh

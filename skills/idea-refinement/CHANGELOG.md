@@ -2,6 +2,16 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.0.1] - 2026-11-30
+
+### Fixed
+
+- 找原評估時，若使用者描述的想法和現有評估都對不上，或使用者表示都不是，改為先用 idea-assessment
+  評估這個想法再改良；列出評估時一併提供「都不是，先評估新的想法」選項。原本只有一份評估都沒有時才會自動評估。
+- `locate --assessment` 收到放多份評估的上層資料夾時，改回報 `NOT_AN_ASSESSMENT_FOLDER`，列出其中的想法資料夾，
+  並說明不帶 `--assessment` 可列出全部；原本只回報找不到 `assessment.json`，容易被誤認為沒有任何評估。
+- 新增驗收案例 `evals/new-idea-without-assessment`。
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

@@ -14,11 +14,17 @@ description: 以 idea-assessment 評估過的想法為原點，延伸出 3–5 �
 
 1. **找到原評估**：
    ```bash
-   python <skill>/scripts/idea_refinement.py locate [--assessment "<assessment.json 或資料夾>"] [--query "<名稱>"]
+   python <skill>/scripts/idea_refinement.py locate [--assessment "<assessment.json 或單一想法的評估資料夾>"] [--query "<名稱>"]
    ```
    使用者給了路徑就用 `--assessment`，給了名稱就用 `--query`。沒有指定時，指令會列出 idea-assessment 報告根目錄裡
-   最近的評估；只有一份就向使用者確認，有多份就列出想法名稱與日期請使用者選，不自己猜。
-   找不到任何評估時，先依 idea-assessment 的流程評估原想法，再回到這一步。
+   最近的評估；只有一份就向使用者確認，有多份就列出想法名稱與日期請使用者選，不自己猜。列出時一併提供
+   「都不是，先評估新的想法」這個選項。
+   下列情況先依 idea-assessment 的流程評估這個想法，產生新的 `assessment.json` 後再回到這一步，不必等使用者另外要求：
+   - 找不到任何評估，或 `--query` 沒有符合的結果。
+   - 使用者描述了一個想法，而列出的評估都不是這個想法（想法名稱和問題都對不上）。
+   - 使用者在選項中表示都不是。
+
+   不要拿其他想法的評估來改良；只有在無法判斷是不是同一個想法時才問使用者。
    指令回報 `DEPENDENCY_NOT_FOUND` 或 `DEPENDENCY_INCOMPATIBLE` 時停止，把錯誤中的安裝或更新方式告訴使用者。
    完成條件：使用者確認了要改良的是哪一份評估。
 
