@@ -1,0 +1,6 @@
+interface:
+  display_name: "Skill Scan"
+  short_description: "安裝第三方 Skill 或 MCP 前用 SkillSpector 靜態掃描，逐條核對真實風險與誤報後給出能不能裝的結論"
+
+policy:
+  allow_implicit_invocation: true
