@@ -20,6 +20,7 @@
 | [`next-step`](skills/next-step/SKILL.md) | 讀取專案規則與現況，建議具體下一步 | v1.0.0 |
 | [`idea-assessment`](skills/idea-assessment/SKILL.md) | 調查競品、需求、趨勢與 AI 替代風險，評分並給出是否值得做的判決 | v1.1.0 |
 | [`idea-refinement`](skills/idea-refinement/SKILL.md) | 以想法評估為原點延伸改良版本，重新預估分數並給出實作方案 | v1.0.1 |
+| [`skill-scan`](skills/skill-scan/SKILL.md) | 安裝第三方 Skill 或 MCP 前用 SkillSpector 掃描，逐條核對後給出能不能裝的結論 | v1.0.0 |
 
 ## 安裝
 
@@ -39,6 +40,8 @@ npx skills add Command1264/agent-skills
 不需要 Google API key。`commute-analyzer` 執行時需要相容的 `google-routes` v2；缺少或版本
 不相容時會停止，不會靜默安裝、降級或複製相依實作。`idea-refinement` 執行時同樣需要相容的
 `idea-assessment`（CLI 契約 1.x）。
+`skill-scan` 需要另外安裝 [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector)（Python 3.12 或 3.13）
+與 Python 3.11 以上；找不到 SkillSpector 時會停止並說明安裝方式，不會自行安裝。
 
 安裝本身不會呼叫 Google API。只有執行路線 `query` 或已確認的 commute `run` 才可能產生
 真實 API request 與費用；`capabilities`、credential／config 檢查及 commute `plan` 都是離線操作。
