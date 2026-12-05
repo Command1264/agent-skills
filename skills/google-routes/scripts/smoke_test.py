@@ -67,6 +67,11 @@ def run(
         return 2
     # The release smoke authorization is a hard cap on actual HTTP calls, so each
     # selected mode gets exactly one attempt even though normal queries retry.
+    print(
+        f"即將送出 {len(requests)} 筆付費 Compute Routes 請求（每筆只送一次，不重試）："
+        + "、".join(str(mode) for mode in modes),
+        file=stderr,
+    )
     result, exit_code = google_routes.execute_batch(
         validated,
         api_key=stored.api_key,
@@ -79,20 +84,28 @@ def run(
             "skill_version": google_routes.SKILL_VERSION,
             "status": result["status"],
             "request_count": len(requests),
-            "results": [
-                {
-                    "request_id": item["request_id"],
-                    "travel_mode": item["travel_mode"],
-                    "status": item["status"],
-                    "attempts": item["attempts"],
-                }
-                for item in result["results"]
-            ],
+            "results": [_evidence_item(item) for item in result["results"]],
         },
     }
     json.dump(evidence, stdout, ensure_ascii=False, separators=(",", ":"))
     stdout.write("\n")
     return exit_code
+
+
+def _evidence_item(item: Mapping[str, object]) -> dict[str, object]:
+    evidence: dict[str, object] = {
+        "request_id": item["request_id"],
+        "travel_mode": item["travel_mode"],
+        "status": item["status"],
+        "attempts": item["attempts"],
+    }
+    error = item.get("error")
+    if isinstance(error, dict):
+        # Only the code and HTTP status: provider messages may echo request content.
+        evidence["error_code"] = error.get("code")
+        if "http_status" in error:
+            evidence["http_status"] = error["http_status"]
+    return evidence
 
 
 def main() -> int:

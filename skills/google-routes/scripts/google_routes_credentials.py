@@ -271,6 +271,13 @@ def _validate_api_key(value: object) -> str:
             "$credential_file.api_key",
             "api_key 不得為空或包含空白",
         )
+    if not all(33 <= ord(character) <= 126 for character in value):
+        # HTTP headers are latin-1; a non-ASCII key would crash at send time.
+        raise CredentialError(
+            "credential_file_invalid",
+            "$credential_file.api_key",
+            "api_key 只能包含英數字與 ASCII 符號，請重新複製 Google Cloud Console 上的 key",
+        )
     if value.casefold() in _PLACEHOLDERS:
         raise CredentialError(
             "credential_file_invalid",

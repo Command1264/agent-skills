@@ -29,6 +29,11 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 呼叫者宣告使用者已確認該筆數，程式無法驗證使用者是否在場。`capabilities` 以
 `unconfirmed_request_limit: 20` 與 `request_confirmation_field: "confirmed_request_count"` 公開此規則。
 
+`departure_time` 必須是含 `Z` 或 `±HH:MM` offset 的 RFC 3339 日期時間（例如
+`2099-01-07T08:00:00+08:00`），且晚於現在；空白分隔、ISO basic 格式、省略秒數或沒有 offset 都回
+exit `2`、`invalid_input`。送給 Google 的是換算成 UTC 的 `Z` 字串（例如 `2099-01-07T00:00:00Z`），
+小數秒原樣保留。
+
 `DRIVE` 固定對應 `TRAFFIC_AWARE_OPTIMAL` 與 `BEST_GUESS`；`TWO_WHEELER` 固定對應
 `TRAFFIC_AWARE`，不傳送 `trafficModel`。兩者都只請求主要建議路線。
 
@@ -43,6 +48,9 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 - `partial_success`：至少一項成功或降級，且至少一項失敗。
 - `failure`：所有項目失敗。
 
+Google 依 proto3 JSON 規則省略值為 0 的欄位；route 或 leg 缺少 `distanceMeters` 時輸出
+`distance_meters: 0`，其他非負整數以外的值仍是 `invalid_provider_response`。
+
 每筆結果保留 `request_id`。兩個 profile 都不含 polyline、steps、viewport、route token、
 完整地址或完整 provider response。
 
@@ -51,7 +59,7 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 | Code | 意義 |
 | ---: | --- |
 | `0` | 完整成功或 `capabilities` 成功 |
-| `2` | CLI 用法、JSON、schema 或 credential 錯誤 |
+| `2` | CLI 用法、JSON、schema 或 credential 錯誤；Python 低於 3.11 時任何命令都以此結束，stderr 為 `python_version_unsupported` 說明，stdout 為空 |
 | `3` | 降級或部分成功 |
 | `4` | 所有 route requests 在有限重試後失敗 |
 

@@ -13,7 +13,8 @@ response parser 或 Google contract 變更時執行。
 python scripts/smoke_test.py --confirm-billable-smoke C:\private\routes-smoke.json
 ```
 
-runner 只輸出版本、整體狀態、request 數、各 request 的 ID、mode、status 與 attempts；
-不輸出位置、Place ID、路線時間、API key 或 Google raw response。提交驗收證據前仍要
+runner 呼叫 API 前先在 stderr 顯示要送出的付費請求數與 travel mode。stdout 只輸出版本、
+整體狀態、request 數、各 request 的 ID、mode、status 與 attempts；失敗的 request 另附
+`error_code` 與 `http_status`（有 HTTP 回應時），不附 Google 錯誤訊息。不輸出位置、Place ID、路線時間、API key 或 Google raw response。提交驗收證據前仍要
 人工檢查輸出已去識別化。Smoke runner 關閉一般查詢的重試，因此最多兩筆輸入就是
 最多兩次實際 HTTP 呼叫。

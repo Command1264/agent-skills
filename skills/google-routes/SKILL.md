@@ -14,8 +14,9 @@ HTTP request，也不解析 Google 原始 response。
 1. 確認使用者提供每筆查詢的起點、終點、`DRIVE` 或 `TWO_WHEELER`，以及包含
    UTC offset 的未來 `departure_time`。位置可使用 `address` 或 `place_id`，優先沿用
    使用者已有的 Place ID。多站路線另確認依序排列的停靠點與每一點的非敏感 label。
-2. 從本 Skill 目錄執行 `python scripts/google_routes.py capabilities`。若 Python 低於
-   3.11、contract、schema、mode 或 profile 不相容，停止並說明不相容項目。
+2. 從本 Skill 目錄執行 `python scripts/google_routes.py capabilities`。Python 低於 3.11 時
+   它以 exit `2` 結束，stderr 出現 `python_version_unsupported`；請使用者改用 3.11 以上的
+   Python。contract、schema、mode 或 profile 不相容時，停止並說明不相容項目。
 3. 執行 `python scripts/google_routes.py credentials check`。若 secret file 尚未建立，請使用者在
    自己的終端執行 `python scripts/google_routes.py credentials set`；不要要求使用者把 key 貼進
    對話、命令參數、Issue 或一般 log。格式、路徑與遷移方式見
