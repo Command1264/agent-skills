@@ -10,11 +10,25 @@
   request 數；否則 exit `2`、`invalid_input`，不讀取 credential、不呼叫 API。原本只有 SKILL.md
   要求確認，程式不會攔（#55）。
 - `capabilities` 新增 `unconfirmed_request_limit` 與 `request_confirmation_field`。
+- Python 低於 3.11 時，所有命令以 exit `2` 結束並在 stderr 說明 `python_version_unsupported`；
+  原本 3.10 會先因缺少 `tomllib` 出現 traceback，SKILL.md 的版本檢查做不到（#71）。
+- 真實 API smoke runner 呼叫前在 stderr 顯示付費請求數；失敗的 request 在證據中保留
+  `error_code` 與 `http_status`（#71）。
 
 ### Changed
 
+- `departure_time` 改為嚴格的 RFC 3339 檢查：空白分隔、ISO basic 格式、省略秒數或 `+0800` 這類
+  offset 都回 `invalid_input`，不再交給 Google。送出的時間改為換算後的 UTC `Z` 字串，不再原樣轉送
+  輸入文字（#71）。
+- API key 只接受可列印 ASCII 字元；讀取或建立 secret file 時就以 `credential_file_invalid` 拒絕，
+  原本會在送出 HTTP header 時崩潰（#71）。
 - 超過 20 筆且沒有 `confirmed_request_count` 的既有呼叫方式不再被接受。SKILL.md 明文規定只有使用者
   看過筆數並同意後才可填入，且不得拆成多個小批次繞過。
+
+### Fixed
+
+- Google 依 proto3 省略值為 0 的 `distanceMeters` 時，route 或 leg 改輸出 `distance_meters: 0`；
+  原本整筆判為 `invalid_provider_response`（#71，未以真實回應重現）。
 
 ## [2.1.1] - 2026-12-06
 

@@ -17,7 +17,27 @@ from typing import Any, Callable, Mapping, Protocol, TextIO
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-import google_routes_credentials
+
+MINIMUM_PYTHON = (3, 11)
+
+
+def _unsupported_python_message(version_info: tuple[int, ...]) -> str | None:
+    """Explain an old interpreter before a later import fails with a bare traceback."""
+    if tuple(version_info[:2]) >= MINIMUM_PYTHON:
+        return None
+    found = ".".join(str(part) for part in version_info[:3])
+    return (
+        f"python_version_unsupported：google-routes 需要 Python 3.11 以上，"
+        f"目前是 {found}。請改用 3.11 以上的 python 執行。"
+    )
+
+
+_PYTHON_PROBLEM = _unsupported_python_message(tuple(sys.version_info))
+if _PYTHON_PROBLEM is not None:
+    print(_PYTHON_PROBLEM, file=sys.stderr)
+    raise SystemExit(2)
+
+import google_routes_credentials  # noqa: E402  (needs tomllib from Python 3.11)
 
 
 SKILL_VERSION = "2.2.0"
@@ -498,9 +518,7 @@ def _normalize_response(
     if not isinstance(routes, list) or not routes or not isinstance(routes[0], dict):
         raise ValueError("missing route")
     route = routes[0]
-    distance = route.get("distanceMeters")
-    if isinstance(distance, bool) or not isinstance(distance, int) or distance < 0:
-        raise ValueError("invalid distance")
+    distance = _distance_meters(route)
     duration = _duration_seconds(route.get("duration"))
     static_duration = _duration_seconds(route.get("staticDuration"))
     warnings = route.get("warnings", [])
@@ -607,13 +625,7 @@ def _normalize_itinerary_result(
     for index, raw_leg in enumerate(raw_legs):
         if not isinstance(raw_leg, dict):
             raise ValueError("invalid itinerary leg")
-        leg_distance = raw_leg.get("distanceMeters")
-        if (
-            isinstance(leg_distance, bool)
-            or not isinstance(leg_distance, int)
-            or leg_distance < 0
-        ):
-            raise ValueError("invalid itinerary leg distance")
+        leg_distance = _distance_meters(raw_leg)
         normalized_legs.append(
             {
                 "from_label": normalized_points[index]["label"],
@@ -720,17 +732,37 @@ def _validate_location(value: object, path: str) -> dict[str, str]:
     return {key: _require_nonempty_string(location[key], f"{path}.{key}")}
 
 
+_RFC3339 = re.compile(
+    r"(?P<date>\d{4}-\d{2}-\d{2})[Tt](?P<time>\d{2}:\d{2}:\d{2})"
+    r"(?:\.(?P<fraction>\d{1,9}))?(?P<offset>[Zz]|[+-]\d{2}:\d{2})?"
+)
+
+
 def _validate_departure_time(value: object, path: str) -> str:
+    """Return the time as a UTC `Z` string, the exact text sent to Google."""
     text = _require_nonempty_string(value, path)
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError as error:
-        raise InputError(path, "必須是 RFC 3339 日期時間") from error
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
+    match = _RFC3339.fullmatch(text)
+    if match is None:
+        raise InputError(
+            path, "必須是 RFC 3339 日期時間，例如 2099-01-07T08:00:00+08:00"
+        )
+    if match["offset"] is None:
         raise InputError(path, "必須包含明確 UTC offset 或 Z")
-    if parsed <= datetime.now(timezone.utc):
+    fraction = match["fraction"] or ""
+    offset = "+00:00" if match["offset"] in ("Z", "z") else match["offset"]
+    # fromisoformat keeps at most microseconds; the full fraction is sent as given.
+    microseconds = f".{fraction[:6]}" if fraction else ""
+    try:
+        parsed = datetime.fromisoformat(
+            f"{match['date']}T{match['time']}{microseconds}{offset}"
+        )
+    except ValueError as error:
+        raise InputError(path, "日期或時間不存在") from error
+    utc = parsed.astimezone(timezone.utc)
+    if utc <= datetime.now(timezone.utc):
         raise InputError(path, "必須是未來時間")
-    return text
+    suffix = f".{fraction}" if fraction else ""
+    return utc.strftime("%Y-%m-%dT%H:%M:%S") + suffix + "Z"
 
 
 def _provider_location(value: object) -> dict[str, str]:
@@ -747,6 +779,14 @@ def _resolved_place_id(request_location: object, geocoded: object) -> str | None
     if isinstance(geocoded, dict) and isinstance(geocoded.get("placeId"), str):
         return geocoded["placeId"]
     return None
+
+
+def _distance_meters(value: Mapping[str, Any]) -> int:
+    # proto3 JSON omits zero-valued fields, so a missing distance means 0 meters.
+    distance = value.get("distanceMeters", 0)
+    if isinstance(distance, bool) or not isinstance(distance, int) or distance < 0:
+        raise ValueError("invalid distance")
+    return distance
 
 
 def _duration_seconds(value: object) -> int | float:
@@ -851,20 +891,7 @@ def run(
                 )
         except google_routes_credentials.CredentialError as error:
             return _write_credential_error(error, stdout, stderr)
-        _write_json(
-            stdout,
-            {
-                "schema_version": SCHEMA_VERSION,
-                "credential": {
-                    "configured": True,
-                    "schema_version": stored.schema_version,
-                    "path": str(stored.path),
-                    "warnings": _credential_warnings(
-                        sys.platform if platform_name is None else platform_name
-                    ),
-                },
-            },
-        )
+        _write_credential_status(stored, platform_name, stdout)
         print("google-routes secret file 已安全更新。", file=stderr)
         return 0
     if arguments == ["credentials", "check"]:
@@ -882,20 +909,7 @@ def run(
                 )
         except google_routes_credentials.CredentialError as error:
             return _write_credential_error(error, stdout, stderr)
-        _write_json(
-            stdout,
-            {
-                "schema_version": SCHEMA_VERSION,
-                "credential": {
-                    "configured": True,
-                    "schema_version": stored.schema_version,
-                    "path": str(stored.path),
-                    "warnings": _credential_warnings(
-                        sys.platform if platform_name is None else platform_name
-                    ),
-                },
-            },
-        )
+        _write_credential_status(stored, platform_name, stdout)
         return 0
     if arguments != ["query"]:
         _write_json(
@@ -955,6 +969,27 @@ def _read_utf8_stdin(stdin: TextIO) -> str:
     if buffer is None:
         return stdin.read()
     return buffer.read().decode("utf-8-sig")
+
+
+def _write_credential_status(
+    stored: google_routes_credentials.GoogleRoutesCredentials,
+    platform_name: str | None,
+    stdout: TextIO,
+) -> None:
+    _write_json(
+        stdout,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "credential": {
+                "configured": True,
+                "schema_version": stored.schema_version,
+                "path": str(stored.path),
+                "warnings": _credential_warnings(
+                    sys.platform if platform_name is None else platform_name
+                ),
+            },
+        },
+    )
 
 
 def _credential_warnings(platform_name: str) -> list[dict[str, str]]:
