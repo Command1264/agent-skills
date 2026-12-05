@@ -48,14 +48,18 @@ legs 依 label、順序及總計一致；私人報告與 ledger 沒有 API key�
 python scripts/commute_analyzer.py capabilities
 python scripts/commute_analyzer.py config path
 python scripts/commute_analyzer.py config check
-Get-Content plan-request.json | python scripts/commute_analyzer.py plan --config C:\private\config.json > private-plan.json
-Get-Content private-plan.json | python scripts/commute_analyzer.py run
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Get-Content -Raw -Encoding UTF8 plan-request.json | python scripts/commute_analyzer.py plan --config C:\private\config.json > private-plan.json
+Get-Content -Raw -Encoding UTF8 private-plan.json | python scripts/commute_analyzer.py run
 ```
+
+Windows PowerShell 5.1 預設把 pipe 內容轉成 ASCII，中文 label 會變成 `?` 且無法偵測，所以 pipe
+前先設定 `$OutputEncoding`。
 
 超過確認門檻時：
 
 ```powershell
-Get-Content private-plan.json | python scripts/commute_analyzer.py run --confirm-plan-id "sha256:<完整值>"
+Get-Content -Raw -Encoding UTF8 private-plan.json | python scripts/commute_analyzer.py run --confirm-plan-id "sha256:<完整值>"
 ```
 
 欄位、exit code 與輸出見 [`references/cli-contract.md`](references/cli-contract.md)。可重現的多起點、
