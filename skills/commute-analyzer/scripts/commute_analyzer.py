@@ -16,7 +16,7 @@ from typing import Callable, Mapping, TextIO
 SKILL_VERSION = "2.1.0"
 CLI_CONTRACT_VERSION = "2.0.0"
 INSTALL_COMMAND = "npx skills add Command1264/agent-skills"
-LEG_TOTAL_TOLERANCE = 1.0
+LEG_TOTAL_TOLERANCE_PER_LEG = 1.0
 BILLED_FAILURE_EXIT_CODE = 5
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -2208,9 +2208,11 @@ def _normalize_route_sample(
         sum(float(leg["duration_seconds"]) for leg in legs),
         sum(float(leg["static_duration_seconds"]) for leg in legs),
     )
-    # Google does not promise that route totals equal the rounded leg sums.
+    # Google does not promise that route totals equal the leg sums. Each leg and the
+    # total are rounded separately, so the worst gap is 0.5 per leg plus 0.5.
+    tolerance = LEG_TOTAL_TOLERANCE_PER_LEG * len(legs)
     if any(
-        abs(actual - expected) > LEG_TOTAL_TOLERANCE
+        abs(actual - expected) > tolerance
         for actual, expected in zip(
             totals,
             (float(distance), float(duration), float(static_duration)),

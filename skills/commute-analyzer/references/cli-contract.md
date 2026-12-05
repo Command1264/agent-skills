@@ -52,7 +52,8 @@ stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency disc
 5. 驗證 result 的 request IDs、modes 與 attempts 與 plan 一致；整批不相容時不猜測對應。單一樣本的
    Points、legs、labels、數值或 status 不符時，只把該樣本標為 `error`（例如
    `DEPENDENCY_LEG_MISMATCH`、`UNKNOWN_ROUTE_STATUS`），其他樣本照常分析。路線總距離與總時間和
-   各段加總相差不超過 1（公尺或秒）時接受，因為 Google 沒有保證兩者完全相等。
+   各段加總的差不超過段數 × 1（公尺或秒）時接受：Google 沒有保證兩者完全相等，各段與總計
+   分別四捨五入時，最壞誤差是每段 0.5 再加 0.5。
 6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。
 
 只有 `success` 樣本計入完整性與統計；`degraded`／fallback 保留但不算必要成功。`TWO_WHEELER` 全部必要

@@ -14,7 +14,7 @@
 - usage ledger 改在 google-routes 返回後立即寫入，再做分析與報告；原本分析或寫報告失敗時，已付費的
   呼叫不會被記錄。google-routes 崩潰時，ledger 的實際計數記為 `null`（#56）。
 - 單一樣本的 Points、legs、數值或 status 不符時，只把該樣本標為 `error`，不再讓整批結果作廢；
-  路線總計和各段加總的容許誤差從 `1e-9` 改為 1 公尺／1 秒（#56）。
+  路線總計和各段加總的容許誤差從 `1e-9` 改為段數 × 1 公尺／秒，涵蓋各段分別四捨五入的誤差（#56）。
 - google-routes 在呼叫前拒絕時，錯誤訊息附上它的錯誤代碼（例如 `credential_file_not_found`），
   不附原始訊息（#56）。
 - 傳給 google-routes 子程序的 JSON 改用 ASCII escape。原本以 UTF-8 原文傳遞，和 CLI 契約

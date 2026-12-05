@@ -1392,6 +1392,30 @@ class RunTests(unittest.TestCase):
             "DEPENDENCY_LEG_MISMATCH",
         )
 
+    def test_leg_total_tolerance_grows_with_the_number_of_legs(self) -> None:
+        # Each leg and the total are rounded separately, so the gap can grow per leg.
+        config, request = PlanTests._v2_inputs()
+        plan = commute_analyzer.build_plan(
+            request, config, itinerary_dependency(),
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+        index = next(
+            index for index, sample in enumerate(plan["samples"])
+            if len(sample["points"]) - 1 == 2
+        )
+        request_id = plan["samples"][index]["request_id"]
+        outcomes = {}
+        for gap in (2, 3):
+            route_result = route_result_for_plan(plan)
+            route_result["results"][index]["duration_seconds"] += gap
+            analysis = commute_analyzer.analyze_route_results(
+                plan, route_result, now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
+            )
+            outcomes[gap] = self._samples_by_id(analysis)[request_id]
+
+        self.assertEqual(outcomes[2]["status"], "success")
+        self.assertEqual(outcomes[3]["error"]["code"], "DEPENDENCY_LEG_MISMATCH")
+
     def test_unknown_provider_status_downgrades_only_that_sample(self) -> None:
         config, request = PlanTests._v2_inputs()
         plan = commute_analyzer.build_plan(
