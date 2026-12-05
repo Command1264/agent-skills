@@ -113,50 +113,17 @@ def run(
             ) from error
         plan = commute_analyzer.validate_execution_plan(plan_value, now=effective_now)
         dependency = commute_analyzer._require_object(plan["dependency"], "$.dependency")
-        dependency_path = commute_analyzer.discover_google_routes(
-            environ=environment,
-            commute_skill_dir=SKILL_DIR,
-            cwd=effective_cwd,
-            home=effective_home,
+        dependency_path = commute_analyzer.verify_planned_dependency(
+            dependency,
+            runner,
+            commute_analyzer.discover_google_routes(
+                environ=environment,
+                commute_skill_dir=SKILL_DIR,
+                cwd=effective_cwd,
+                home=effective_home,
+            ),
+            environment,
         )
-        planned_dependency_path = Path(
-            commute_analyzer._nonempty_string(
-                dependency.get("path"), "$.dependency.path"
-            )
-        ).resolve()
-        if dependency_path != planned_dependency_path:
-            raise commute_analyzer.InputError(
-                "PLAN_DEPENDENCY_CHANGED",
-                "目前解析的 google-routes 路徑與 plan 不同；請重新執行 plan",
-                "$.dependency.path",
-            )
-
-        cap_exit, cap_stdout, _ = commute_analyzer._call_dependency(
-            runner, dependency_path, "capabilities", None, environment
-        )
-        if cap_exit != 0:
-            raise commute_analyzer.InputError(
-                "GOOGLE_ROUTES_INCOMPATIBLE",
-                "google-routes capabilities 執行失敗；請重新執行 plan",
-                "$.dependency",
-            )
-        try:
-            capabilities_value = json.loads(cap_stdout)
-        except json.JSONDecodeError as error:
-            raise commute_analyzer.InputError(
-                "GOOGLE_ROUTES_INCOMPATIBLE",
-                "google-routes capabilities 未回傳有效 JSON",
-                "$.dependency",
-            ) from error
-        current_dependency = commute_analyzer.validate_google_routes_capabilities(
-            capabilities_value, dependency_path
-        )
-        if current_dependency != dependency:
-            raise commute_analyzer.InputError(
-                "PLAN_DEPENDENCY_CHANGED",
-                "google-routes 能力或路徑已改變；請重新執行 plan",
-                "$.dependency",
-            )
         query = _build_smoke_query(plan)
         smoke_script = dependency_path / "scripts" / "smoke_test.py"
         if not smoke_script.is_file():
@@ -180,7 +147,7 @@ def run(
         evidence = _validate_smoke_evidence(
             smoke_stdout,
             smoke_exit,
-            expected_dependency_version=str(current_dependency["skill_version"]),
+            expected_dependency_version=str(dependency["skill_version"]),
         )
     except commute_analyzer.InputError as error:
         return _write_error(
@@ -193,7 +160,7 @@ def run(
             "smoke_test": {
                 "skill_name": "commute-analyzer",
                 "skill_version": commute_analyzer.SKILL_VERSION,
-                "google_routes_skill_version": current_dependency["skill_version"],
+                "google_routes_skill_version": dependency["skill_version"],
                 "status": evidence["status"],
                 "request_count": 2,
                 "maximum_http_requests": 2,

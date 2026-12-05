@@ -148,6 +148,7 @@ def itinerary_capabilities() -> dict[str, object]:
         },
         "unconfirmed_request_limit": 20,
         "request_confirmation_field": "confirmed_request_count",
+        "max_retries": 2,
     }
 
 
@@ -237,13 +238,15 @@ class CapabilitiesTests(unittest.TestCase):
                 ],
                 "required_google_routes": {
                     "skill_major": 2,
-                    "cli_contract_version": "2.0.0",
+                    "cli_contract_major": 2,
                     "schema_version": "2",
                     "output_profile": "itinerary_summary",
                     "minimum_points": 2,
                     "maximum_points": 12,
                     "maximum_intermediate_waypoints": 10,
                     "waypoint_order": "fixed",
+                    "max_retries": 2,
+                    "unconfirmed_request_limit": 20,
                 },
                 "default_weeks": 1,
                 "default_weekdays": [1, 2, 3, 4, 5],
@@ -336,6 +339,7 @@ class DependencyTests(unittest.TestCase):
             },
             "unconfirmed_request_limit": 20,
             "request_confirmation_field": "confirmed_request_count",
+            "max_retries": 2,
         }
 
         actual = commute_analyzer.validate_google_routes_capabilities(
@@ -782,6 +786,7 @@ class PlanTests(unittest.TestCase):
                 },
                 "unconfirmed_request_limit": 20,
                 "request_confirmation_field": "confirmed_request_count",
+                "max_retries": 2,
             }), ""
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -2212,6 +2217,78 @@ class EstimatedDurationTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "INVALID_PLAN")
         self.assertEqual(caught.exception.path, "$.preview.estimated_duration")
         self.assertIn("重新執行 plan", caught.exception.message)
+
+
+class DependencyContractTests(unittest.TestCase):
+    """One google-routes requirement, compared by major version (#58)."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    def check(self, **changes: object) -> dict[str, object]:
+        value = itinerary_capabilities()
+        for key, item in changes.items():
+            if item is None:
+                del value[key]
+            else:
+                value[key] = item
+        return commute_analyzer.validate_google_routes_capabilities(
+            value, Path("google-routes")
+        )
+
+    def test_minor_cli_contract_version_is_compatible_and_recorded(self) -> None:
+        record = self.check(cli_contract_version="2.3.0")
+
+        self.assertEqual(record["cli_contract_version"], "2.3.0")
+
+    def test_other_cli_contract_major_is_incompatible(self) -> None:
+        for version in ("3.0.0", "1.9.0", "2", None):
+            with self.subTest(version=version):
+                with self.assertRaises(commute_analyzer.InputError) as caught:
+                    self.check(cli_contract_version=version)
+
+                self.assertEqual(caught.exception.code, "GOOGLE_ROUTES_INCOMPATIBLE")
+                self.assertIn("cli_contract_version", caught.exception.message)
+
+    def test_max_retries_must_match_plan_preview(self) -> None:
+        for retries in (None, 1, 3):
+            with self.subTest(retries=retries):
+                with self.assertRaises(commute_analyzer.InputError) as caught:
+                    self.check(max_retries=retries)
+
+                self.assertEqual(caught.exception.code, "GOOGLE_ROUTES_INCOMPATIBLE")
+                self.assertIn("max_retries", caught.exception.message)
+
+    def test_plan_accepts_dependency_with_minor_cli_contract_version(self) -> None:
+        dependency_value = dependency()
+        dependency_value["cli_contract_version"] = "2.3.0"
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"}, private_config(), dependency_value, now=self.NOW
+        )
+
+        self.assertEqual(
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW), plan
+        )
+
+    def test_plan_rejects_dependency_with_other_cli_contract_major(self) -> None:
+        dependency_value = dependency()
+        dependency_value["cli_contract_version"] = "3.0.0"
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"}, private_config(), dependency_value, now=self.NOW
+        )
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        self.assertEqual(caught.exception.path, "$.dependency.cli_contract_version")
+
+    def test_capabilities_publish_the_single_requirement(self) -> None:
+        required = commute_analyzer.capabilities()["required_google_routes"]
+
+        self.assertEqual(required["cli_contract_major"], 2)
+        self.assertEqual(required["max_retries"], 2)
+        self.assertEqual(required["unconfirmed_request_limit"], 20)
+        self.assertNotIn("cli_contract_version", required)
 
 
 class PrivatePathTests(unittest.TestCase):

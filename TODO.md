@@ -6,7 +6,7 @@
 ## commute-analyzer：拆分大型執行期模組
 
 **狀態**：進行中（#58）。已拆成 `scripts/` 下 8 個 `commute_*` 模組，入口約 450 行；
-統一相依檢查、精簡 plan 驗證與移走 v1 輸出契約待後續 PR。  
+相依檢查已統一；精簡 plan 驗證與移走 v1 輸出契約待後續 PR。  
 **動機**：`skills/commute-analyzer/scripts/commute_analyzer.py` 原本超過 2,000 行，planner、runner、
 分析、報告、設定與 CLI orchestration 集中於單一檔案，增加閱讀、定位變更與獨立測試的成本。
 
