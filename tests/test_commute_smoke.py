@@ -408,7 +408,7 @@ class CommuteSmokeTests(unittest.TestCase):
         exit_code = commute_smoke.run(
             [
                 "--confirm-billable-smoke",
-                str(ROOT / "skills" / "commute-analyzer" / "examples" / "plan.json"),
+                str(ROOT / "tests" / "fixtures" / "commute-analyzer" / "legacy" / "plan-v1.json"),
             ],
             stdout=stdout,
             stderr=io.StringIO(),

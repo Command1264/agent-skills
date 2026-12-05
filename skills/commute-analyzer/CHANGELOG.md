@@ -28,6 +28,10 @@
   `max_retries` 與 `unconfirmed_request_limit`（#58）。
 - `run` 時 google-routes capabilities 執行失敗或不是 JSON 的錯誤訊息，改為和 `plan` 相同的「請更新
   google-routes」說明；錯誤代碼與 `path` 不變。
+- plan 驗證改為以 plan 內的 schedule、Journeys 與預覽參數重建 schedule、samples 與 preview 後整份比對，
+  與 `plan` 共用同一組函式；錯誤 `path` 指向第一個不一致的欄位（#58）。
+- 已不會產生的 plan v1 與 result v1 schema、範例移到 `tests/fixtures/commute-analyzer/legacy/`，不再隨 Skill
+  安裝。`run` 仍以 `LEGACY_PLAN_REQUIRES_REGENERATION` 拒絕 plan v1；v1 config 與 plan request 輸入不變（#58）。
 
 ## [2.1.0] - 2026-12-06
 

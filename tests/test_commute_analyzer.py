@@ -716,7 +716,7 @@ class PlanTests(unittest.TestCase):
 
     def test_v1_plan_is_rejected_and_must_be_regenerated(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        legacy_plan = json.loads((examples / "plan.json").read_text(encoding="utf-8"))
+        legacy_plan = json.loads((ROOT / "tests" / "fixtures" / "commute-analyzer" / "legacy" / "plan-v1.json").read_text(encoding="utf-8"))
 
         with self.assertRaises(commute_analyzer.InputError) as context:
             commute_analyzer.validate_execution_plan(
@@ -1106,7 +1106,7 @@ class RunTests(unittest.TestCase):
 
     def test_legacy_plan_stops_before_dependency_or_private_output(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        legacy_plan = (examples / "plan.json").read_text(encoding="utf-8")
+        legacy_plan = (ROOT / "tests" / "fixtures" / "commute-analyzer" / "legacy" / "plan-v1.json").read_text(encoding="utf-8")
         calls: list[str] = []
 
         def dependency_runner(
