@@ -15,6 +15,8 @@
   計算的 quota（#54）。
 - `Retry-After` 超過 60 秒、無限大或 NaN 時，不等待也不重試，回傳可重試錯誤；原本會靜默
   阻塞，`inf` 則會讓程式崩潰（#54）。
+- HTTPS adapter 也捕捉 `http.client.HTTPException`（例如回應被截斷的 `IncompleteRead`），轉成可重試的
+  `network_error`；原本會讓程式崩潰，已付費的結果全部遺失（#56）。
 - 同一批次中有一筆在重試後仍是 `429` 時，其後的 request 遇到 `429` 不再重試，避免額度用完
   時每筆都多等 90 秒（#54）。
 

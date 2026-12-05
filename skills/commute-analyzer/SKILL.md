@@ -33,7 +33,8 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    確認；plan 有任何變更或過期都重新執行 `plan`。門檻以下仍先顯示預覽。
 8. 先執行相依 Skill 的 `credentials check`，再將未修改的 plan 傳給 `run`；超過門檻時加上
    `--confirm-plan-id <完整 plan_id>`。`commute-analyzer` 不讀取、傳遞或記錄 API key。
-9. 檢查 exit code 與 JSON `status`。只有完整成功的 `TWO_WHEELER` 必要樣本可參與 Journey ranking；
+9. 檢查 exit code 與 JSON `status`。exit `5` 代表已呼叫付費 API 之後才失敗，可能已計費：
+   把錯誤代碼告訴使用者，不要直接重跑同一個 plan。只有完整成功的 `TWO_WHEELER` 必要樣本可參與 Journey ranking；
    degraded／fallback 或失敗會排除該 Journey。DRIVE 不完整只標示補充資料不完整。
 10. 回報 JSON 與繁體中文 Markdown 的去程、回程、每日來回、每週與四週估算；多站結果逐段顯示
     labels 與時間。說明這是未來預測，不是歷史實際通勤紀錄。

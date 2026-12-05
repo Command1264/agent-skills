@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Callable, Mapping, TextIO
 
 
-SKILL_VERSION = "2.0.1"
+SKILL_VERSION = "2.1.0"
 CLI_CONTRACT_VERSION = "2.0.0"
 INSTALL_COMMAND = "npx skills add Command1264/agent-skills"
+LEG_TOTAL_TOLERANCE_PER_LEG = 1.0
+BILLED_FAILURE_EXIT_CODE = 5
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 UTC_OFFSET = re.compile(r"^([+-])(\d{2}):(\d{2})$")
@@ -1796,40 +1798,37 @@ def run_cli(
                     "google-routes 能力或路徑已改變；請重新執行 plan",
                     "$.dependency",
                 )
-            query = _route_query_from_plan(plan)
-            query_exit, query_stdout, _ = _call_dependency(
-                runner, dependency_path, "query", query, environment
-            )
-            if query_exit not in {0, 3, 4}:
-                raise InputError(
-                    "GOOGLE_ROUTES_EXECUTION_FAILED",
-                    "google-routes query 未回傳可分析結果",
-                    "$dependency",
-                )
-            try:
-                route_result = json.loads(query_stdout)
-            except json.JSONDecodeError as exc:
-                raise InputError(
-                    "GOOGLE_ROUTES_EXECUTION_FAILED",
-                    "google-routes query 未回傳有效 JSON",
-                    "$dependency",
-                ) from exc
-            analysis = analyze_route_results(plan, route_result, now=effective_now)
             private_paths = default_private_paths(
                 platform_name=effective_platform,
                 environ=environ,
                 home=effective_home,
             )
-            outputs = write_private_outputs(
-                analysis,
+            query = _route_query_from_plan(plan)
+            query_exit, query_stdout, _ = _call_dependency(
+                runner, dependency_path, "query", query, environment
+            )
+            if query_exit == 2:
+                # google-routes rejects input and credentials before any HTTP call.
+                raise InputError(
+                    "GOOGLE_ROUTES_EXECUTION_FAILED",
+                    "google-routes query 拒絕執行（"
+                    + _dependency_error_code(query_stdout)
+                    + "）；未呼叫 Google API",
+                    "$dependency",
+                )
+        except InputError as error:
+            return _write_input_error(error, stdout, stderr)
+        try:
+            result = _finish_paid_run(
                 plan,
+                query_exit,
+                query_stdout,
                 output_dir=Path(output_argument) if output_argument else private_paths["reports"],
                 ledger_path=private_paths["ledger"],
                 now=effective_now,
             )
-            result = {**analysis, "outputs": outputs}
         except InputError as error:
-            return _write_input_error(error, stdout, stderr)
+            return _write_billed_error(error, stdout, stderr)
         _write_json(stdout, result)
         print(
             "通勤分析完成："
@@ -1840,6 +1839,47 @@ def run_cli(
         )
         return {"success": 0, "partial_success": 3, "failure": 4}[str(result["status"])]
     return _write_usage_error(stdout, stderr)
+
+
+def _finish_paid_run(
+    plan: Mapping[str, object],
+    query_exit: int,
+    query_stdout: str,
+    *,
+    output_dir: Path,
+    ledger_path: Path,
+    now: datetime,
+) -> dict[str, object]:
+    """Record usage first; everything after google-routes may already be billed."""
+    route_result: object = None
+    if query_exit in {0, 3, 4}:
+        try:
+            route_result = json.loads(query_stdout)
+        except json.JSONDecodeError:
+            route_result = None
+    append_usage_ledger(plan, route_result, ledger_path=ledger_path, now=now)
+    if route_result is None:
+        raise InputError(
+            "GOOGLE_ROUTES_EXECUTION_FAILED",
+            "google-routes query 中途失敗，未回傳可分析結果",
+            "$dependency",
+        )
+    analysis = analyze_route_results(plan, route_result, now=now)
+    outputs = write_private_outputs(analysis, plan, output_dir=output_dir, now=now)
+    outputs["usage_ledger"] = str(ledger_path.resolve())
+    return {**analysis, "outputs": outputs}
+
+
+def _dependency_error_code(stdout_text: str) -> str:
+    try:
+        error = json.loads(stdout_text).get("error", {})
+        code = error.get("code") if isinstance(error, dict) else None
+    except (json.JSONDecodeError, AttributeError):
+        code = None
+    # Only a plain identifier is passed on; messages may contain private detail.
+    if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_]{1,64}", code):
+        return code
+    return "unknown_error"
 
 
 def _parse_run_arguments(arguments: list[str]) -> tuple[str | None, str | None]:
@@ -1953,12 +1993,6 @@ def analyze_route_results(
         result_index, provider = result_by_id[str(sample["request_id"])]
         result_path = f"$route_result.results[{result_index}]"
         status = provider.get("status")
-        if status not in {"success", "degraded", "error"}:
-            raise InputError(
-                "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-                "未知 route status",
-                f"{result_path}.status",
-            )
         if provider.get("travel_mode") != sample.get("travel_mode"):
             raise InputError(
                 "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
@@ -1982,64 +2016,19 @@ def analyze_route_results(
             "status": status,
             "attempts": attempts,
         }
-        if status in {"success", "degraded"}:
-            distance = _provider_number(
-                provider.get("distance_meters"), f"{result_path}.distance_meters"
-            )
-            duration = _provider_number(
-                provider.get("duration_seconds"), f"{result_path}.duration_seconds"
-            )
-            static_duration = _provider_number(
-                provider.get("static_duration_seconds"),
-                f"{result_path}.static_duration_seconds",
-            )
-            warnings = provider.get("warnings")
-            if not isinstance(warnings, list) or any(
-                not isinstance(item, str) for item in warnings
-            ):
-                raise InputError(
-                    "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-                    "warnings 必須是 string array",
-                    f"{result_path}.warnings",
-                )
-            fallback = _safe_fallback(provider.get("fallback"), result_path)
-            planned_points = sample["points"]
-            assert isinstance(planned_points, list)
-            expected_labels = [str(point["label"]) for point in planned_points]
-            _validate_provider_points(
-                provider.get("points"), expected_labels, result_path
-            )
-            legs = _normalize_provider_legs(
-                provider.get("legs"), expected_labels, result_path
-            )
-            totals = (
-                sum(float(leg["distance_meters"]) for leg in legs),
-                sum(float(leg["duration_seconds"]) for leg in legs),
-                sum(float(leg["static_duration_seconds"]) for leg in legs),
-            )
-            if any(
-                abs(actual - expected) > 1e-9
-                for actual, expected in zip(
-                    totals,
-                    (float(distance), float(duration), float(static_duration)),
-                    strict=True,
-                )
-            ):
-                raise InputError(
-                    "DEPENDENCY_LEG_MISMATCH",
-                    "google-routes 的 route totals 與 legs 不一致",
-                    f"{result_path}.legs",
-                )
+        if status not in {"success", "degraded", "error"}:
+            # Issue #56: a paid sample with an unknown status is lost alone, not the run.
             normalized.update(
-                {
-                    "distance_meters": distance,
-                    "duration_seconds": duration,
-                    "static_duration_seconds": static_duration,
-                    "legs": legs,
-                    "warnings": list(warnings),
-                    "fallback": fallback,
-                }
+                status="error",
+                error={"code": "UNKNOWN_ROUTE_STATUS", "retryable": False},
             )
+        elif status in {"success", "degraded"}:
+            try:
+                normalized.update(_normalize_route_sample(provider, sample, result_path))
+            except InputError as error:
+                normalized.update(
+                    status="error", error={"code": error.code, "retryable": False}
+                )
         else:
             provider_error = provider.get("error")
             error_value = provider_error if isinstance(provider_error, dict) else {}
@@ -2186,6 +2175,65 @@ def analyze_route_results(
     }
 
 
+def _normalize_route_sample(
+    provider: Mapping[str, object], sample: Mapping[str, object], result_path: str
+) -> dict[str, object]:
+    distance = _provider_number(
+        provider.get("distance_meters"), f"{result_path}.distance_meters"
+    )
+    duration = _provider_number(
+        provider.get("duration_seconds"), f"{result_path}.duration_seconds"
+    )
+    static_duration = _provider_number(
+        provider.get("static_duration_seconds"),
+        f"{result_path}.static_duration_seconds",
+    )
+    warnings = provider.get("warnings")
+    if not isinstance(warnings, list) or any(
+        not isinstance(item, str) for item in warnings
+    ):
+        raise InputError(
+            "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
+            "warnings 必須是 string array",
+            f"{result_path}.warnings",
+        )
+    fallback = _safe_fallback(provider.get("fallback"), result_path)
+    planned_points = sample["points"]
+    assert isinstance(planned_points, list)
+    expected_labels = [str(point["label"]) for point in planned_points]
+    _validate_provider_points(provider.get("points"), expected_labels, result_path)
+    legs = _normalize_provider_legs(provider.get("legs"), expected_labels, result_path)
+    totals = (
+        sum(float(leg["distance_meters"]) for leg in legs),
+        sum(float(leg["duration_seconds"]) for leg in legs),
+        sum(float(leg["static_duration_seconds"]) for leg in legs),
+    )
+    # Google does not promise that route totals equal the leg sums. Each leg and the
+    # total are rounded separately, so the worst gap is 0.5 per leg plus 0.5.
+    tolerance = LEG_TOTAL_TOLERANCE_PER_LEG * len(legs)
+    if any(
+        abs(actual - expected) > tolerance
+        for actual, expected in zip(
+            totals,
+            (float(distance), float(duration), float(static_duration)),
+            strict=True,
+        )
+    ):
+        raise InputError(
+            "DEPENDENCY_LEG_MISMATCH",
+            "google-routes 的 route totals 與 legs 不一致",
+            f"{result_path}.legs",
+        )
+    return {
+        "distance_meters": distance,
+        "duration_seconds": duration,
+        "static_duration_seconds": static_duration,
+        "legs": legs,
+        "warnings": list(warnings),
+        "fallback": fallback,
+    }
+
+
 def _provider_number(value: object, path: str) -> int | float:
     if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
         raise InputError(
@@ -2292,12 +2340,10 @@ def write_private_outputs(
     plan: Mapping[str, object],
     *,
     output_dir: Path,
-    ledger_path: Path,
     now: datetime,
 ) -> dict[str, str]:
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
-        ledger_path.parent.mkdir(parents=True, exist_ok=True)
         report_id = str(plan["plan_id"]).split(":", 1)[-1][:12]
         stem = f"{now.date().isoformat()}-{report_id}"
         json_path = output_dir / f"{stem}.json"
@@ -2306,35 +2352,69 @@ def write_private_outputs(
             json.dump(analysis, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
         markdown_path.write_text(_render_markdown(analysis), encoding="utf-8", newline="\n")
-        preview = _require_object(plan.get("preview"), "$.preview")
-        schedule = _require_object(plan.get("schedule"), "$.schedule")
-        summary = _require_object(analysis.get("request_summary"), "$.request_summary")
-        ledger_entry = {
-            "schema_version": "2",
-            "executed_at": now.isoformat(),
-            "plan_id": plan["plan_id"],
-            "planned_requests": summary["planned"],
-            "actual_http_requests": summary["actual_http_requests"],
-            "success": summary["success"],
-            "degraded": summary["degraded"],
-            "failed": summary["failed"],
-            "retries": summary["retries"],
-            "travel_modes": schedule["travel_modes"],
-            "estimated_sku_requests": preview["estimated_sku_requests"],
-        }
-        with ledger_path.open("a", encoding="utf-8", newline="\n") as stream:
-            stream.write(json.dumps(ledger_entry, ensure_ascii=False, separators=(",", ":")) + "\n")
     except OSError as error:
         raise InputError(
             "PRIVATE_OUTPUT_FAILED",
-            "無法寫入私人報告或 usage ledger",
+            "無法寫入私人報告",
             "$outputs",
         ) from error
     return {
         "json_report": str(json_path.resolve()),
         "markdown_report": str(markdown_path.resolve()),
-        "usage_ledger": str(ledger_path.resolve()),
     }
+
+
+def append_usage_ledger(
+    plan: Mapping[str, object],
+    route_result: object,
+    *,
+    ledger_path: Path,
+    now: datetime,
+) -> None:
+    """Append one usage line from google-routes' own result, before any analysis.
+
+    Counts are null when google-routes returned no readable result (for example it
+    crashed mid-batch); some requests may still have been billed.
+    """
+    preview = _require_object(plan.get("preview"), "$.preview")
+    schedule = _require_object(plan.get("schedule"), "$.schedule")
+    results = route_result.get("results") if isinstance(route_result, dict) else None
+    counts: dict[str, int | None] = dict.fromkeys(
+        ("actual_http_requests", "success", "degraded", "failed", "retries")
+    )
+    if isinstance(results, list):
+        items = [item for item in results if isinstance(item, dict)]
+        attempts = sum(
+            item["attempts"] for item in items if type(item.get("attempts")) is int
+        )
+        counts = {
+            "actual_http_requests": attempts,
+            "success": sum(1 for item in items if item.get("status") == "success"),
+            "degraded": sum(1 for item in items if item.get("status") == "degraded"),
+            "failed": sum(
+                1 for item in items if item.get("status") not in {"success", "degraded"}
+            ),
+            "retries": max(0, attempts - len(items)),
+        }
+    ledger_entry = {
+        "schema_version": "2",
+        "executed_at": now.isoformat(),
+        "plan_id": plan["plan_id"],
+        "planned_requests": preview["request_count"],
+        **counts,
+        "travel_modes": schedule["travel_modes"],
+        "estimated_sku_requests": preview["estimated_sku_requests"],
+    }
+    try:
+        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        with ledger_path.open("a", encoding="utf-8", newline="\n") as stream:
+            stream.write(json.dumps(ledger_entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+    except OSError as error:
+        raise InputError(
+            "PRIVATE_OUTPUT_FAILED",
+            "無法寫入 usage ledger",
+            "$outputs.usage_ledger",
+        ) from error
 
 
 def _render_markdown(analysis: Mapping[str, object]) -> str:
@@ -2461,6 +2541,28 @@ def _write_input_error(error: InputError, stdout: TextIO, stderr: TextIO) -> int
     )
     print(f"輸入或設定錯誤：{error.code}（{error.path}）。", file=stderr)
     return 2
+
+
+def _write_billed_error(error: InputError, stdout: TextIO, stderr: TextIO) -> int:
+    """A failure after google-routes ran: requests may be billed, so do not just rerun."""
+    _write_json(
+        stdout,
+        {
+            "schema_version": "1",
+            "error": {
+                "code": error.code,
+                "path": error.path,
+                "message": error.message
+                + "；已呼叫 Google Routes API，可能已計費，用量已記入 usage ledger，請勿直接重跑",
+                "billed": True,
+            },
+        },
+    )
+    print(
+        f"已呼叫付費 API 後失敗：{error.code}（{error.path}）。請先檢查原因，不要直接重跑。",
+        file=stderr,
+    )
+    return BILLED_FAILURE_EXIT_CODE
 
 
 def _write_usage_error(stdout: TextIO, stderr: TextIO) -> int:

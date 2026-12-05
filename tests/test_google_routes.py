@@ -563,6 +563,31 @@ class RateLimitBackoffTests(unittest.TestCase):
         self.assertNotIn(30.0, clock.sleeps[2:])
 
 
+class TransportTests(unittest.TestCase):
+    def test_incomplete_http_body_becomes_a_retryable_network_error(self) -> None:
+        # Issue #56: an uncaught http.client error would crash and drop paid results.
+        import http.client
+        from unittest import mock
+
+        class BrokenOpener:
+            def open(self, request: object, timeout: float) -> object:
+                raise http.client.IncompleteRead(b"partial")
+
+        clock = StepClock()
+        with mock.patch.object(google_routes, "build_opener", return_value=BrokenOpener()):
+            output, exit_code = google_routes.execute_batch(
+                batch(),
+                api_key="test-key-not-a-real-secret",
+                transport=google_routes.UrllibTransport(),
+                sleep=clock.sleep,
+                monotonic=clock.monotonic,
+            )
+
+        self.assertEqual(exit_code, 4)
+        self.assertEqual(output["results"][0]["error"]["code"], "network_error")
+        self.assertEqual(output["results"][0]["attempts"], 3)
+
+
 class StdinEncodingTests(unittest.TestCase):
     """Issue #53: Windows pipes default to the ANSI code page (cp950 on zh-TW)."""
 

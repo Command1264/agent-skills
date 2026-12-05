@@ -47,8 +47,14 @@ stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency disc
 1. 驗證 plan schema、hash、期限、sample matrix、預覽數學及確認 token。
 2. 重新解析並比對 `google-routes` path 與 itinerary capabilities。
 3. 每個 sample 映射為一筆 query v2 request，保持完整 Points 順序、mode、departure time 與 QPM。
-4. 驗證 result 的 request IDs、Points、legs、labels、totals 與 plan 一致；不相容時不猜測對應。
-5. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 與 usage ledger。
+4. google-routes 一返回就寫入 usage ledger，之後才分析。google-routes 中途崩潰、沒有可讀結果時，
+   ledger 的實際 request 與狀態計數為 `null`，因為部分 request 可能已計費。
+5. 驗證 result 的 request IDs、modes 與 attempts 與 plan 一致；整批不相容時不猜測對應。單一樣本的
+   Points、legs、labels、數值或 status 不符時，只把該樣本標為 `error`（例如
+   `DEPENDENCY_LEG_MISMATCH`、`UNKNOWN_ROUTE_STATUS`），其他樣本照常分析。路線總距離與總時間和
+   各段加總的差不超過段數 × 1（公尺或秒）時接受：Google 沒有保證兩者完全相等，各段與總計
+   分別四捨五入時，最壞誤差是每段 0.5 再加 0.5。
+6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。
 
 只有 `success` 樣本計入完整性與統計；`degraded`／fallback 保留但不算必要成功。`TWO_WHEELER` 全部必要
 樣本成功的 Journey 才參與排名；未要求機車時 ranking 為空。多週結果先除以取樣週數，再乘四產生
@@ -65,6 +71,9 @@ response。Ledger 只保存執行時間、plan ID、request／retry／狀態、m
 | `2` | 使用方式、輸入、設定、plan、dependency 或 credential／query contract 錯誤 |
 | `3` | 至少一筆成功或降級，且結果不是全部成功 |
 | `4` | 所有樣本失敗；報告仍已產生 |
+| `5` | 已呼叫 google-routes query 之後才失敗（結果不相容、google-routes 崩潰或報告寫入失敗）；可能已計費，用量已寫入 ledger |
 
-錯誤 stdout 是帶 `error.code`、`error.path` 與去識別化 `error.message` 的 JSON。成功與部分結果遵循
+錯誤 stdout 是帶 `error.code`、`error.path` 與去識別化 `error.message` 的 JSON；exit `5` 另有
+`error.billed: true`。google-routes 在呼叫前拒絕（credential、輸入）時仍是 exit `2`，`error.message`
+附上 google-routes 的錯誤代碼，例如 `credential_file_not_found`，不附原始訊息。成功與部分結果遵循
 [`../schemas/result-v2.schema.json`](../schemas/result-v2.schema.json)。
