@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Callable, Mapping, TextIO
 
 
-SKILL_VERSION = "2.1.0"
+SKILL_VERSION = "2.2.0"
+MAXIMUM_CONFIRMATION_THRESHOLD = 20
+MAXIMUM_PLAN_REQUESTS = 1000
+GOOGLE_ROUTES_UNCONFIRMED_REQUEST_LIMIT = 20
 CLI_CONTRACT_VERSION = "2.0.0"
 INSTALL_COMMAND = "npx skills add Command1264/agent-skills"
 LEG_TOTAL_TOLERANCE_PER_LEG = 1.0
@@ -108,6 +111,16 @@ def validate_google_routes_capabilities(
         problems.append("itinerary_limits.intermediate_type 必須是 stopover")
     if limits.get("optimization_supported") is not False:
         problems.append("itinerary_limits.optimization_supported 必須是 false")
+    if (
+        capabilities_value.get("unconfirmed_request_limit")
+        != GOOGLE_ROUTES_UNCONFIRMED_REQUEST_LIMIT
+        or capabilities_value.get("request_confirmation_field")
+        != "confirmed_request_count"
+    ):
+        problems.append(
+            "必須支援 unconfirmed_request_limit "
+            f"{GOOGLE_ROUTES_UNCONFIRMED_REQUEST_LIMIT} 與 confirmed_request_count（google-routes 2.2.0 以上）"
+        )
     if problems:
         raise InputError(
             "GOOGLE_ROUTES_INCOMPATIBLE",
@@ -158,11 +171,8 @@ def build_plan(
     rate_limit_qpm = _bounded_int(
         normalized["rate_limit_qpm"], "$.rate_limit_qpm", 1, 3000
     )
-    confirmation_threshold = _bounded_int(
-        normalized["confirmation_threshold"],
-        "$.confirmation_threshold",
-        1,
-        1000,
+    confirmation_threshold = _confirmation_threshold(
+        normalized["confirmation_threshold"], "$.confirmation_threshold"
     )
 
     selected_dates = [
@@ -216,6 +226,7 @@ def build_plan(
                     )
 
     request_count = len(samples)
+    _require_plan_size(request_count)
     enterprise = sum(
         1 for sample in samples if sample["travel_mode"] == "TWO_WHEELER"
     )
@@ -1056,6 +1067,7 @@ def _validate_v2_preview(
     _reject_unknown(preview, allowed, "$.preview")
     _require_fields(preview, allowed, "$.preview", "INVALID_PLAN")
     request_count = len(samples)
+    _require_plan_size(request_count)
     checks = {
         "journey_count": len(journey_definitions),
         "request_count": request_count,
@@ -1070,11 +1082,8 @@ def _validate_v2_preview(
                 "INVALID_PLAN", f"{key} 與 samples 不一致", f"$.preview.{key}"
             )
     _bounded_int(preview["rate_limit_qpm"], "$.preview.rate_limit_qpm", 1, 3000)
-    threshold = _bounded_int(
-        preview["confirmation_threshold"],
-        "$.preview.confirmation_threshold",
-        1,
-        1000,
+    threshold = _confirmation_threshold(
+        preview["confirmation_threshold"], "$.preview.confirmation_threshold"
     )
     if preview["confirmation_required"] is not (request_count > threshold):
         raise InputError(
@@ -1410,6 +1419,27 @@ def _bounded_int(value: object, path: str, minimum: int, maximum: int) -> int:
     return value
 
 
+def _confirmation_threshold(value: object, path: str) -> int:
+    """Callers may lower the confirmation threshold, never raise it."""
+    if type(value) is not int or not 1 <= value <= MAXIMUM_CONFIRMATION_THRESHOLD:
+        raise InputError(
+            "INVALID_INPUT",
+            f"必須是 1 到 {MAXIMUM_CONFIRMATION_THRESHOLD} 的整數；門檻只能調低，不能提高",
+            path,
+        )
+    return value
+
+
+def _require_plan_size(request_count: int) -> None:
+    if request_count > MAXIMUM_PLAN_REQUESTS:
+        raise InputError(
+            "PLAN_TOO_LARGE",
+            f"這個 plan 有 {request_count} 筆付費請求，超過上限 {MAXIMUM_PLAN_REQUESTS} 筆；"
+            "請減少行程、週數、星期或交通方式",
+            "$.preview.request_count",
+        )
+
+
 def _require_object(value: object, path: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise InputError("INVALID_INPUT", "必須是 object", path)
@@ -1590,6 +1620,8 @@ def capabilities() -> dict[str, object]:
         "default_weekdays": [1, 2, 3, 4, 5],
         "default_travel_modes": ["TWO_WHEELER", "DRIVE"],
         "default_confirmation_threshold": 20,
+        "maximum_confirmation_threshold": MAXIMUM_CONFIRMATION_THRESHOLD,
+        "maximum_plan_requests": MAXIMUM_PLAN_REQUESTS,
     }
 
 
@@ -1918,12 +1950,17 @@ def _route_query_from_plan(plan: Mapping[str, object]) -> dict[str, object]:
                 "departure_time": sample["departure_time"],
             }
         )
-    return {
+    query: dict[str, object] = {
         "schema_version": "2",
         "profile": "itinerary_summary",
         "rate_limit_qpm": preview["rate_limit_qpm"],
         "requests": requests,
     }
+    if len(requests) > GOOGLE_ROUTES_UNCONFIRMED_REQUEST_LIMIT:
+        # Only reached after run checked --confirm-plan-id: the threshold is at
+        # most 20, so any plan above this limit required that confirmation.
+        query["confirmed_request_count"] = len(requests)
+    return query
 
 
 def analyze_route_results(

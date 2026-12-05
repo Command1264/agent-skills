@@ -2,6 +2,21 @@
 
 所有值得注意的變更都記錄在此。版本遵循 Semantic Versioning。
 
+## [2.2.0] - 2026-12-06
+
+### Added
+
+- plan 最多 1000 筆 request，超過時 `plan` 與 `run` 回 `PLAN_TOO_LARGE`（#55）。
+- `capabilities` 新增 `maximum_confirmation_threshold`（20）與 `maximum_plan_requests`（1000）。
+
+### Changed
+
+- plan request 的 `confirmation_threshold` 只能設 1–20（只能調低）；原本可設到 1000，Agent 能自行
+  放寬確認。舊 plan 若門檻超過 20，需重新執行 `plan`（#55）。
+- 需要 google-routes 2.2.0 以上；request 超過 20 筆時，`run` 在確認 `plan_id` 後自動帶入
+  `confirmed_request_count`（#55）。
+- SKILL.md 寫明 `--confirm-plan-id` 不代表使用者同意，使用者說「直接跑」時仍需先顯示筆數。
+
 ## [2.1.0] - 2026-12-06
 
 ### Added

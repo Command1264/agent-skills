@@ -2,6 +2,20 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [2.2.0] - 2026-12-06
+
+### Added
+
+- 付費請求硬上限：一次 `query` 超過 20 筆時，envelope 必須帶 `confirmed_request_count`，且等於實際
+  request 數；否則 exit `2`、`invalid_input`，不讀取 credential、不呼叫 API。原本只有 SKILL.md
+  要求確認，程式不會攔（#55）。
+- `capabilities` 新增 `unconfirmed_request_limit` 與 `request_confirmation_field`。
+
+### Changed
+
+- 超過 20 筆且沒有 `confirmed_request_count` 的既有呼叫方式不再被接受。SKILL.md 明文規定只有使用者
+  看過筆數並同意後才可填入，且不得拆成多個小批次繞過。
+
 ## [2.1.1] - 2026-12-06
 
 ### Fixed
