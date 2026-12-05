@@ -41,9 +41,10 @@ def run(
         print("拒絕執行：缺少 --confirm-billable-smoke。", file=stderr)
         return 2
     try:
-        payload = json.loads(arguments.input.read_text(encoding="utf-8"))
+        payload = json.loads(arguments.input.read_text(encoding="utf-8-sig"))
         validated = google_routes.validate_batch(payload)
-    except (OSError, json.JSONDecodeError, google_routes.InputError) as error:
+    except (OSError, ValueError) as error:
+        # ValueError covers JSONDecodeError, UnicodeDecodeError and InputError.
         print(f"smoke input 無效：{type(error).__name__}", file=stderr)
         return 2
     requests = validated["requests"]

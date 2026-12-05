@@ -30,10 +30,18 @@ HTTP request，也不解析 Google 原始 response。
    Compute Routes Enterprise；仍以使用者當下的 Cloud Console 為準。
 6. 正常 request 數不超過 20 時，在顯示預覽後執行；超過 20 時，先取得使用者對
    該批次內容的明確確認。輸入改變後重新預覽與確認。
-7. 將 JSON 由 stdin 傳給 `python scripts/google_routes.py query`。保存 stdout 的 JSON
-   時使用使用者指定的位置；未指定時不要在 repository 建立結果檔。
+7. 將 UTF-8 JSON 由 stdin 傳給 `python scripts/google_routes.py query`。含地址或 Place ID 的
+   request 檔放在私人工作目錄（Windows 為
+   `%USERPROFILE%\.local\share\command1264-skills\google-routes\work\`，
+   其他平台為 `~/.local/share/command1264-skills/google-routes/work/`），不得放在 repository、
+   Skill 目錄或目前工作目錄；查詢完成且使用者不需要保留時刪除。一次只執行一個
+   `query` 程序：本機節流只在單一程序內有效，多筆路線應合併成同一批次。保存 stdout 的
+   JSON 時使用使用者指定的位置；未指定時不要在 repository 建立結果檔。
 8. 依 exit code 與每筆 `request_id` 檢查結果。`degraded` 的 fallback 路線應保留並
    清楚標示，但不得描述成完整成功；批次中的成功項目不因其他項目失敗而丟棄。
+   錯誤含 `http_status: 429` 時，告訴使用者 Google Cloud project 的 quota 不足，建議降低
+   `rate_limit_qpm` 或到 Cloud Console 查看 Routes API quota；不要立即重跑同一批次。
+   重試等待規則見 [`references/cli-contract.md`](references/cli-contract.md)。
 9. 向使用者呈現距離、含交通時間、靜態時間、warnings、fallback 與 Place ID。
    `itinerary_summary` 另依 ordered point labels 呈現每段 leg。預設不重述完整地址，
    不輸出 API key 或 provider raw response。
@@ -49,10 +57,14 @@ HTTP request，也不解析 Google 原始 response。
 python scripts/google_routes.py capabilities
 python scripts/google_routes.py credentials path
 python scripts/google_routes.py credentials check
-Get-Content request.json | python scripts/google_routes.py query
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$work = "$env:USERPROFILE\.local\share\command1264-skills\google-routes\work"
+Get-Content -Raw -Encoding UTF8 "$work\request.json" | python scripts/google_routes.py query
 ```
 
-跨平台 shell 可使用等價的 stdin pipe。完整欄位與 exit code 見
+Windows PowerShell 5.1 預設把 pipe 內容轉成 ASCII，中文會變成 `?` 且無法偵測，所以
+pipe 前先設定 `$OutputEncoding`。跨平台 shell 可使用等價的 stdin pipe，例如
+`python scripts/google_routes.py query < ~/.local/share/command1264-skills/google-routes/work/request.json`。完整欄位與 exit code 見
 [`references/cli-contract.md`](references/cli-contract.md)，可從
 [`examples/query.json`](examples/query.json) 或
 [`examples/itinerary-query.json`](examples/itinerary-query.json) 建立輸入。

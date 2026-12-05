@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import os
 import re
 import sys
@@ -18,7 +20,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import google_routes_credentials
 
 
-SKILL_VERSION = "2.1.0"
+SKILL_VERSION = "2.1.1"
 CLI_CONTRACT_VERSION = "2.0.0"
 SCHEMA_VERSION = "1"
 SUPPORTED_SCHEMA_VERSIONS = ("1", "2")
@@ -46,6 +48,8 @@ ITINERARY_FIELD_MASK = ",".join(
     )
 )
 MAX_RETRIES = 2
+RATE_LIMIT_BACKOFF_SECONDS = 30.0
+MAX_RETRY_DELAY_SECONDS = 60.0
 DEFAULT_TIMEOUT_SECONDS = 30.0
 SUPPORTED_TRAVEL_MODES = ("DRIVE", "TWO_WHEELER")
 REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -115,7 +119,8 @@ class UrllibTransport:
                 _decode_json_object(error.read(), tolerate_invalid=True),
                 dict(error.headers.items()) if error.headers else {},
             )
-        except (URLError, TimeoutError, OSError) as error:
+        except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
+            # HTTPException covers truncated bodies (IncompleteRead) and bad status lines.
             raise NetworkTransportError("Google Routes 網路請求失敗") from error
 
 
@@ -341,8 +346,10 @@ def execute_batch(
     limiter = RateLimiter(
         int(validated["rate_limit_qpm"]), sleep=sleep, monotonic=monotonic
     )
-    results = [
-        _execute_one(
+    results: list[dict[str, object]] = []
+    quota_exhausted = False
+    for item in validated["requests"]:
+        result = _execute_one(
             item,
             api_key,
             adapter,
@@ -350,9 +357,13 @@ def execute_batch(
             sleep,
             max_retries,
             str(validated["profile"]),
+            retry_rate_limit=not quota_exhausted,
         )
-        for item in validated["requests"]
-    ]
+        results.append(result)
+        error = result.get("error")
+        if isinstance(error, dict) and error.get("http_status") == 429:
+            # Retries already failed to outlast the quota; stop spending minutes per item.
+            quota_exhausted = True
     statuses = {str(result["status"]) for result in results}
     if statuses == {"success"}:
         batch_status, exit_code = "success", 0
@@ -382,6 +393,8 @@ def _execute_one(
     sleep: Callable[[float], None],
     max_retries: int,
     profile: str,
+    *,
+    retry_rate_limit: bool = True,
 ) -> dict[str, object]:
     headers = {
         "Content-Type": "application/json; charset=utf-8",
@@ -425,11 +438,14 @@ def _execute_one(
 
         retryable = response.status == 429 or 500 <= response.status <= 599
         last_error = _provider_http_error(response, retryable)
-        if retryable and attempts <= max_retries:
-            delay = _retry_delay(response.headers, attempts)
-            sleep(delay)
-            continue
-        break
+        if not retryable or attempts > max_retries:
+            break
+        if response.status == 429 and not retry_rate_limit:
+            break
+        delay = _retry_delay(response.headers, attempts, response.status)
+        if delay is None:
+            break
+        sleep(delay)
 
     assert last_error is not None
     return _error_result(
@@ -630,20 +646,37 @@ def _error_result(
     }
 
 
-def _retry_delay(headers: Mapping[str, str], attempts: int) -> float:
+def _retry_delay(
+    headers: Mapping[str, str], attempts: int, status: int
+) -> float | None:
+    """Seconds to wait before the next attempt, or None when waiting is not worth it."""
     retry_after = next(
         (value for key, value in headers.items() if key.lower() == "retry-after"), None
     )
-    if retry_after is not None:
-        try:
-            return max(0.0, float(retry_after))
-        except ValueError:
-            try:
-                parsed = parsedate_to_datetime(retry_after)
-                return max(0.0, (parsed - datetime.now(timezone.utc)).total_seconds())
-            except (TypeError, ValueError, OverflowError):
-                pass
+    requested = _parse_retry_after(retry_after) if retry_after is not None else None
+    if requested is not None:
+        if not math.isfinite(requested) or requested > MAX_RETRY_DELAY_SECONDS:
+            # A long wait would look like a hung CLI; report a retryable error instead.
+            return None
+        return max(0.0, requested)
+    if status == 429:
+        # Routes quota is counted per minute, so second-scale retries keep failing.
+        return min(
+            MAX_RETRY_DELAY_SECONDS, RATE_LIMIT_BACKOFF_SECONDS * 2 ** (attempts - 1)
+        )
     return float(2 ** (attempts - 1))
+
+
+def _parse_retry_after(value: str) -> float | None:
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    try:
+        parsed = parsedate_to_datetime(value)
+        return (parsed - datetime.now(timezone.utc)).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _validate_location(value: object, path: str) -> dict[str, str]:
@@ -848,7 +881,12 @@ def run(
         print("請指定 capabilities、credentials path|check|set 或 query。", file=stderr)
         return 2
     try:
-        payload = json.load(stdin)
+        payload = json.loads(_read_utf8_stdin(stdin))
+    except UnicodeDecodeError:
+        input_error = InputError(
+            "$", "stdin 必須是 UTF-8 JSON；請改用 UTF-8 檔案或設定 shell 輸出編碼為 UTF-8"
+        )
+        return _write_input_error(input_error, stdout, stderr)
     except json.JSONDecodeError as error:
         input_error = InputError("$", f"無效 JSON（第 {error.lineno} 行第 {error.colno} 欄）")
         return _write_input_error(input_error, stdout, stderr)
@@ -876,6 +914,14 @@ def run(
         file=stderr,
     )
     return exit_code
+
+
+def _read_utf8_stdin(stdin: TextIO) -> str:
+    """Decode stdin bytes as UTF-8; the Windows pipe default is the ANSI code page."""
+    buffer = getattr(stdin, "buffer", None)
+    if buffer is None:
+        return stdin.read()
+    return buffer.read().decode("utf-8-sig")
 
 
 def _credential_warnings(platform_name: str) -> list[dict[str, str]]:

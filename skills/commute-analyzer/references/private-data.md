@@ -28,7 +28,8 @@ virtualization 可能讓 PowerShell 與 Python 看到相同字串、不同實體
 
 ## 資料分類
 
-- 私人設定與 plan：含完整位置，不得 commit、貼入 Issue／PR 或公開 log。
+- 私人設定與 plan：含完整位置，不得 commit、貼入 Issue／PR 或公開 log。plan request 與 plan 放在
+  reports 與 ledger 根目錄下的 `work` 資料夾，不放在 repository、Skill 目錄或目前工作目錄。
 - v2 inline location：只存在於本次私人 request／plan；程式不會加入 Named Location Catalog 或改寫 config。
 - v1 config：仍可唯讀搭配 request v1 產生 plan v2；`schema_migration` 只提供人工遷移提示。
 - Google Maps API key：只由 `google-routes` v2 的使用者層級 TOML secret file 保存與解析；

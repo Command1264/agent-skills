@@ -11,21 +11,35 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
 
 ## 執行流程
 
-1. 執行 `python scripts/commute_analyzer.py capabilities`。確認 `google-routes` 提供 schema v2、
-   `itinerary_summary`、2–12 Points 與 fixed order；缺少時依
-   [`references/dependency-resolution.md`](references/dependency-resolution.md) 停止並提供安裝指令。
+1. 執行 `python scripts/commute_analyzer.py capabilities`，確認本 Skill 的版本與支援的 schema。
+   這個指令是靜態的：只列出本 Skill 需要的 `google-routes` 能力，**不會**尋找或執行
+   `google-routes`。實際的尋找與相容性檢查發生在步驟 5 的 `plan`：找不到時回
+   `GOOGLE_ROUTES_NOT_FOUND`，不相容時回 `GOOGLE_ROUTES_INCOMPATIBLE`。兩者都依
+   [`references/dependency-resolution.md`](references/dependency-resolution.md) 停止並提供安裝或
+   更新指令，不自行安裝。
 2. 執行完全離線的 `config path` 與 `config check`。兩者只輸出安全 metadata；Windows 顯示
    `legacy_windows_appdata_path` 時，依 [`references/private-data.md`](references/private-data.md)
-   人工遷移，不自動讀取、複製或搬移。
+   人工遷移，不自動讀取、複製或搬移。依結果處理：
+   - **config 不存在**（`configured: false` 或 `CONFIG_NOT_FOUND`）：停止，顯示 `default_path`，
+     請使用者以 [`examples/config-v2.json`](examples/config-v2.json) 為範本自行建立。
+   - **config 是 v1，但需求要用 v2 功能**（inline 地點、多站、去回程不同）：停止，說明需要
+     遷移到 config v2，請使用者依同一範本遷移；v1 需求可繼續用 v1。
+   - 兩種情況都不得自行建立、改寫或遷移私人 config。只有使用者明確要求代為建立時，才寫到
+     `default_path`，不寫進 repository 或 Skill 目錄，寫完再執行 `config check`。
+   - config 的 `utc_offset` 與去程、回程出發時間要問使用者，不得從系統時區或常見上下班時間推斷。
 3. 新設定優先採 [`schemas/config-v2.schema.json`](schemas/config-v2.schema.json)：在 `locations` 保存
    可重用且用途不限的 Named Locations。每個地點使用唯一 id、非地址 label，以及 address 或 place ID。
    既有 config v1 可繼續搭配 request v1 使用；程式只在記憶體中轉換，不改寫私人檔案。
 4. 依 [`schemas/plan-request-v2.schema.json`](schemas/plan-request-v2.schema.json) 建立私人 request。
+   request、plan 與其他含位置的檔案都放在私人工作目錄：報告根目錄下的 `work` 資料夾（Windows 為
+   `%USERPROFILE%\.local\share\command1264-skills\commute-analyzer\work\`，其他平台見
+   [`references/private-data.md`](references/private-data.md)）。不得放在 repository、Skill 目錄或
+   目前工作目錄。
    每個 Journey 分別指定 outbound 與 return；Point 可引用 `location_id`，或提供本次使用的 inline
    label/location。每個方向 2–12 點，保持輸入順序；return 可用完整 Points 或
    `reverse_outbound: true`。config 與 request 必須同為 v1 或同為 v2。
-5. 將 request 由 stdin 傳給 `python scripts/commute_analyzer.py plan`。這一步只檢查 dependency
-   capabilities，不查詢 API。將 stdout plan 保存於 repository 與 Skill 目錄外，因 plan 含完整位置。
+5. 將 request 由 stdin 傳給 `python scripts/commute_analyzer.py plan`。這一步會尋找 `google-routes`
+   並檢查它的 capabilities，但不查詢 API。stdout 的 plan 含完整位置，同樣存到私人工作目錄。
 6. 顯示 plan 的 `plan_id`、日期、Journeys、direction point labels、request／leg 數、最大 HTTP
    request、模式、推定 SKU 與本機 QPM。提醒使用者在 Google Cloud Console 確認實際 quota；本機
    QPM 與 SKU 分類不是帳單保證。
@@ -33,7 +47,8 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    確認；plan 有任何變更或過期都重新執行 `plan`。門檻以下仍先顯示預覽。
 8. 先執行相依 Skill 的 `credentials check`，再將未修改的 plan 傳給 `run`；超過門檻時加上
    `--confirm-plan-id <完整 plan_id>`。`commute-analyzer` 不讀取、傳遞或記錄 API key。
-9. 檢查 exit code 與 JSON `status`。只有完整成功的 `TWO_WHEELER` 必要樣本可參與 Journey ranking；
+9. 檢查 exit code 與 JSON `status`。exit `5` 代表已呼叫付費 API 之後才失敗，可能已計費：
+   把錯誤代碼告訴使用者，不要直接重跑同一個 plan。只有完整成功的 `TWO_WHEELER` 必要樣本可參與 Journey ranking；
    degraded／fallback 或失敗會排除該 Journey。DRIVE 不完整只標示補充資料不完整。
 10. 回報 JSON 與繁體中文 Markdown 的去程、回程、每日來回、每週與四週估算；多站結果逐段顯示
     labels 與時間。說明這是未來預測，不是歷史實際通勤紀錄。
@@ -44,18 +59,26 @@ legs 依 label、順序及總計一致；私人報告與 ledger 沒有 API key�
 
 ## CLI 快速用法
 
+從 Skill 根目錄執行；`$work` 是私人工作目錄，不在 repository 或 Skill 目錄內：
+
 ```powershell
 python scripts/commute_analyzer.py capabilities
 python scripts/commute_analyzer.py config path
 python scripts/commute_analyzer.py config check
-Get-Content plan-request.json | python scripts/commute_analyzer.py plan --config C:\private\config.json > private-plan.json
-Get-Content private-plan.json | python scripts/commute_analyzer.py run
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$work = "$env:USERPROFILE\.local\share\command1264-skills\commute-analyzer\work"
+New-Item -ItemType Directory -Force $work | Out-Null
+Get-Content -Raw -Encoding UTF8 "$work\plan-request.json" | python scripts/commute_analyzer.py plan | Set-Content -Encoding UTF8 "$work\plan.json"
+Get-Content -Raw -Encoding UTF8 "$work\plan.json" | python scripts/commute_analyzer.py run
 ```
+
+Windows PowerShell 5.1 預設把 pipe 內容轉成 ASCII，中文 label 會變成 `?` 且無法偵測，所以 pipe
+前先設定 `$OutputEncoding`。
 
 超過確認門檻時：
 
 ```powershell
-Get-Content private-plan.json | python scripts/commute_analyzer.py run --confirm-plan-id "sha256:<完整值>"
+Get-Content -Raw -Encoding UTF8 "$work\plan.json" | python scripts/commute_analyzer.py run --confirm-plan-id "sha256:<完整值>"
 ```
 
 欄位、exit code 與輸出見 [`references/cli-contract.md`](references/cli-contract.md)。可重現的多起點、

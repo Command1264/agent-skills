@@ -2,6 +2,36 @@
 
 所有值得注意的變更都記錄在此。版本遵循 Semantic Versioning。
 
+## [2.1.0] - 2026-12-06
+
+### Added
+
+- 新增 exit `5` 與 `error.billed: true`：已呼叫 google-routes query 之後才失敗時使用，不再和輸入
+  錯誤共用 exit `2`，避免使用者以為是輸入錯誤而重跑、再被收費一次（#56）。
+
+### Fixed
+
+- usage ledger 改在 google-routes 返回後立即寫入，再做分析與報告；原本分析或寫報告失敗時，已付費的
+  呼叫不會被記錄。google-routes 崩潰時，ledger 的實際計數記為 `null`（#56）。
+- 單一樣本的 Points、legs、數值或 status 不符時，只把該樣本標為 `error`，不再讓整批結果作廢；
+  路線總計和各段加總的容許誤差從 `1e-9` 改為段數 × 1 公尺／秒，涵蓋各段分別四捨五入的誤差（#56）。
+- google-routes 在呼叫前拒絕時，錯誤訊息附上它的錯誤代碼（例如 `credential_file_not_found`），
+  不附原始訊息（#56）。
+- 傳給 google-routes 子程序的 JSON 改用 ASCII escape。原本以 UTF-8 原文傳遞，和 CLI 契約
+  不一致；google-routes 用 ANSI code page 解碼 stdin 時，中文地址會變成亂碼後照常計費（#53）。
+
+### Changed
+
+- SKILL.md 的 PowerShell 範例改為先設定 `$OutputEncoding` 並以 UTF-8 讀檔。
+- `write_private_outputs` 只寫報告；usage ledger 改由 `append_usage_ledger` 寫入。
+- SKILL.md 的範例改把 plan request 與 plan 放在私人資料根目錄下的 `work` 資料夾，明文禁止放在
+  repository、Skill 目錄或目前工作目錄；PowerShell 範例改用 `Set-Content -Encoding UTF8` 保存 plan，
+  不再用 `>`（Windows PowerShell 5.1 會寫成 UTF-16）（#57）。
+- SKILL.md 改正步驟 1：`capabilities` 是靜態的，不會尋找 google-routes；實際檢查在 `plan`（#57）。
+- SKILL.md 新增首次設定與 v1 config 的處理規則：config 不存在或需要遷移到 v2 時停止並請使用者
+  處理，Agent 不自行建立或遷移；`utc_offset` 與出發時間要問使用者（#57）。
+- 新增 evals：首次設定、v1 config 搭配 v2 需求、私人檔案存放位置（#57）。
+
 ## [2.0.0] - 2026-09-14
 
 ### Added

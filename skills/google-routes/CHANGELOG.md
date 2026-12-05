@@ -2,6 +2,31 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [2.1.1] - 2026-12-06
+
+### Fixed
+
+- `query` 改以 UTF-8（可含 BOM）解碼 stdin 的 bytes。Windows pipe 預設使用 ANSI code page
+  （zh-TW 為 cp950），原本中文地址會變成亂碼後照常送給 Google 並計費；stdin 不是 UTF-8 時
+  現在回傳 exit `2`、`invalid_input`，不呼叫 API（#53）。
+- 真實 API smoke runner 以 UTF-8（可含 BOM）讀取輸入檔，非 UTF-8 檔案改為拒絕執行，不再
+  traceback（#53）。
+- `429` 沒有 `Retry-After` 時，重試前改等 30 秒、60 秒（原本 1 秒、2 秒），配合 Google 以分鐘
+  計算的 quota（#54）。
+- `Retry-After` 超過 60 秒、無限大或 NaN 時，不等待也不重試，回傳可重試錯誤；原本會靜默
+  阻塞，`inf` 則會讓程式崩潰（#54）。
+- HTTPS adapter 也捕捉 `http.client.HTTPException`（例如回應被截斷的 `IncompleteRead`），轉成可重試的
+  `network_error`；原本會讓程式崩潰，已付費的結果全部遺失（#56）。
+- 同一批次中有一筆在重試後仍是 `429` 時，其後的 request 遇到 `429` 不再重試，避免額度用完
+  時每筆都多等 90 秒（#54）。
+
+### Changed
+
+- SKILL.md 與 CLI 契約說明 UTF-8 stdin、Windows PowerShell 的 `$OutputEncoding` 設定、
+  一次只執行一個 `query` 程序，以及遇到 `429` 時的處理方式。
+- SKILL.md 明文規定含地址的 request 檔放在私人工作目錄，不放在 repository、Skill 目錄或目前
+  工作目錄；範例改用該目錄（#57）。
+
 ## [2.1.0] - 2026-09-13
 
 ### Added
