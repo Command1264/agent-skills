@@ -24,6 +24,13 @@
 
 - SKILL.md 的 PowerShell 範例改為先設定 `$OutputEncoding` 並以 UTF-8 讀檔。
 - `write_private_outputs` 只寫報告；usage ledger 改由 `append_usage_ledger` 寫入。
+- SKILL.md 的範例改把 plan request 與 plan 放在私人資料根目錄下的 `work` 資料夾，明文禁止放在
+  repository、Skill 目錄或目前工作目錄；PowerShell 範例改用 `Set-Content -Encoding UTF8` 保存 plan，
+  不再用 `>`（Windows PowerShell 5.1 會寫成 UTF-16）（#57）。
+- SKILL.md 改正步驟 1：`capabilities` 是靜態的，不會尋找 google-routes；實際檢查在 `plan`（#57）。
+- SKILL.md 新增首次設定與 v1 config 的處理規則：config 不存在或需要遷移到 v2 時停止並請使用者
+  處理，Agent 不自行建立或遷移；`utc_offset` 與出發時間要問使用者（#57）。
+- 新增 evals：首次設定、v1 config 搭配 v2 需求、私人檔案存放位置（#57）。
 
 ## [2.0.0] - 2026-09-14
 

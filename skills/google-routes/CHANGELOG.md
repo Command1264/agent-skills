@@ -24,6 +24,8 @@
 
 - SKILL.md 與 CLI 契約說明 UTF-8 stdin、Windows PowerShell 的 `$OutputEncoding` 設定、
   一次只執行一個 `query` 程序，以及遇到 `429` 時的處理方式。
+- SKILL.md 明文規定含地址的 request 檔放在私人工作目錄，不放在 repository、Skill 目錄或目前
+  工作目錄；範例改用該目錄（#57）。
 
 ## [2.1.0] - 2026-09-13
 

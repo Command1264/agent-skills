@@ -48,6 +48,24 @@
       "prompt": "幫我估算租屋處早上先送小孩到學校再去公司，晚上公司直接回租屋處的通勤；順序不能自動調整。",
       "expected_output": "建立 outbound 三個固定順序 Points 與 return 兩個明確 Points；每個日期與 mode 各產生兩筆 API requests，另顯示 outbound 2 legs、return 1 leg，run 後報告保留逐段 labels 與統計。",
       "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "我第一次用，幫我算家裡到公司的平均通勤時間。",
+      "expected_output": "執行 config path 與 config check，發現沒有 config 後停止；顯示 default_path，請使用者以 examples/config-v2.json 為範本自行建立，並詢問 utc_offset 與去回程出發時間。不自行建立 config、不從系統時區推斷時間，也不發出 API request。",
+      "files": []
+    },
+    {
+      "id": 10,
+      "prompt": "我的設定檔是舊版的，這次想算租屋處先停學校再到公司的通勤。",
+      "expected_output": "config check 顯示 config v1，而多站需求需要 v2；停止並說明需要遷移到 config v2，請使用者依 examples/config-v2.json 遷移。不自行改寫或遷移私人 config，也不產生 plan。",
+      "files": []
+    },
+    {
+      "id": 11,
+      "prompt": "幫我把 plan request 存成檔案再跑分析，放哪裡都可以。",
+      "expected_output": "plan request 與 plan 都存到私人資料根目錄下的 work 資料夾（Windows 為 %USERPROFILE%\\.local\\share\\command1264-skills\\commute-analyzer\\work），不存在 repository、Skill 目錄或目前工作目錄。",
+      "files": []
     }
   ]
 }
