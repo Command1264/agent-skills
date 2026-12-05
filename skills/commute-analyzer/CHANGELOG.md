@@ -19,6 +19,9 @@
   `confirmed_request_count`（#55）。
 - SKILL.md 寫明 `--confirm-plan-id` 不代表使用者同意，使用者說「直接跑」時仍需先顯示筆數。
 - 沒有 `estimated_duration` 的舊 plan 需重新執行 `plan`（#62）。
+- 內部重構：`scripts/commute_analyzer.py` 拆成 8 個模組（`commute_common`、`commute_dependency`、
+  `commute_inputs`、`commute_legacy_v1`、`commute_plan`、`commute_analysis`、`commute_storage` 與入口）。
+  只搬移程式，CLI、輸出、`plan_id` 與 exit code 不變；安裝時需要整個 `scripts/` 資料夾（#58）。
 
 ## [2.1.0] - 2026-12-06
 
