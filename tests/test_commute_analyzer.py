@@ -220,7 +220,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.0.1",
+                "skill_version": "2.1.0",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -1346,16 +1346,154 @@ class RunTests(unittest.TestCase):
         route_result = route_result_for_plan(plan)
         route_result["results"][2]["legs"][0]["to_label"] = "錯誤停靠點"
 
-        with self.assertRaises(commute_analyzer.InputError) as context:
-            commute_analyzer.analyze_route_results(
-                plan,
-                route_result,
-                now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
+        # Issue #56: one bad paid sample becomes that sample's error, not a lost run.
+        analysis = commute_analyzer.analyze_route_results(
+            plan,
+            route_result,
+            now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
+        )
+
+        samples = self._samples_by_id(analysis)
+        bad = samples[plan["samples"][2]["request_id"]]
+        self.assertEqual(bad["status"], "error")
+        self.assertEqual(bad["error"], {"code": "DEPENDENCY_LEG_MISMATCH", "retryable": False})
+        self.assertEqual(analysis["status"], "partial_success")
+        self.assertEqual(analysis["request_summary"]["failed"], 1)
+        self.assertNotIn("示例市", json.dumps(bad, ensure_ascii=False))
+
+    @staticmethod
+    def _samples_by_id(analysis: dict[str, object]) -> dict[str, dict[str, object]]:
+        return {
+            sample["request_id"]: sample
+            for journey in analysis["journeys"]
+            for mode in journey["modes"].values()
+            for sample in mode["samples"]
+        }
+
+    def test_leg_totals_within_one_unit_of_route_totals_are_accepted(self) -> None:
+        config, request = PlanTests._v2_inputs()
+        plan = commute_analyzer.build_plan(
+            request, config, itinerary_dependency(),
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+        route_result = route_result_for_plan(plan)
+        route_result["results"][0]["duration_seconds"] += 1
+        route_result["results"][0]["distance_meters"] -= 1
+        route_result["results"][1]["duration_seconds"] += 2
+
+        analysis = commute_analyzer.analyze_route_results(
+            plan, route_result, now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
+        )
+
+        samples = self._samples_by_id(analysis)
+        self.assertEqual(samples[plan["samples"][0]["request_id"]]["status"], "success")
+        self.assertEqual(
+            samples[plan["samples"][1]["request_id"]]["error"]["code"],
+            "DEPENDENCY_LEG_MISMATCH",
+        )
+
+    def test_unknown_provider_status_downgrades_only_that_sample(self) -> None:
+        config, request = PlanTests._v2_inputs()
+        plan = commute_analyzer.build_plan(
+            request, config, itinerary_dependency(),
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+        route_result = route_result_for_plan(plan)
+        route_result["results"][0]["status"] = "queued"
+
+        analysis = commute_analyzer.analyze_route_results(
+            plan, route_result, now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
+        )
+
+        sample = self._samples_by_id(analysis)[plan["samples"][0]["request_id"]]
+        self.assertEqual(sample["status"], "error")
+        self.assertEqual(sample["error"]["code"], "UNKNOWN_ROUTE_STATUS")
+
+    def _run_with_query_response(
+        self, query_response: tuple[int, str, str]
+    ) -> tuple[int, dict[str, object], list[dict[str, object]], dict[str, object]]:
+        config, request = PlanTests._v2_inputs()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            google_routes = root / "google-routes"
+            DependencyTests._make_skill(google_routes)
+            dependency_info = itinerary_dependency()
+            dependency_info["path"] = str(google_routes.resolve())
+            plan = commute_analyzer.build_plan(
+                request, config, dependency_info,
+                now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
             )
 
-        self.assertEqual(context.exception.code, "DEPENDENCY_LEG_MISMATCH")
-        self.assertEqual(context.exception.path, "$route_result.results[2].legs[0]")
-        self.assertNotIn("示例市", context.exception.message)
+            def dependency_runner(
+                skill_path: Path, command: str, payload: object, environ: dict[str, str],
+            ) -> tuple[int, str, str]:
+                del skill_path, payload, environ
+                if command == "capabilities":
+                    return 0, json.dumps(itinerary_capabilities()), ""
+                exit_code, stdout_text, stderr_text = query_response
+                return exit_code, stdout_text.replace("$PLAN$", json.dumps(
+                    route_result_for_plan(plan))), stderr_text
+
+            stdout = io.StringIO()
+            exit_code = commute_analyzer.run_cli(
+                ["run", "--output-dir", str(root / "reports")],
+                stdin=io.StringIO(json.dumps(plan, ensure_ascii=False)),
+                stdout=stdout,
+                stderr=io.StringIO(),
+                environ={
+                    "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
+                    "XDG_DATA_HOME": str(root / "data"),
+                },
+                cwd=root,
+                home=root / "home",
+                platform_name="linux",
+                now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
+                dependency_runner=dependency_runner,
+            )
+            ledger = root / "data" / "command1264-skills" / "commute-analyzer" / "usage.jsonl"
+            lines = (
+                [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+                if ledger.is_file() else []
+            )
+        return exit_code, json.loads(stdout.getvalue()), lines, plan
+
+    def test_analysis_failure_after_paid_query_keeps_ledger_and_is_not_an_input_error(self) -> None:
+        # A result that no longer matches the plan fails analysis after Google was billed.
+        broken = '{"schema_version": "2", "cli_contract_version": "2.0.0", ' \
+            '"profile": "itinerary_summary", "status": "success", "results": [' \
+            '{"request_id": "x", "status": "success", "travel_mode": "DRIVE", "attempts": 2}]}'
+
+        exit_code, output, ledger, plan = self._run_with_query_response((0, broken, ""))
+
+        self.assertEqual(exit_code, 5)
+        self.assertEqual(output["error"]["code"], "GOOGLE_ROUTES_RESULT_INCOMPATIBLE")
+        self.assertIs(output["error"]["billed"], True)
+        self.assertEqual(len(ledger), 1)
+        self.assertEqual(ledger[0]["plan_id"], plan["plan_id"])
+        self.assertEqual(ledger[0]["actual_http_requests"], 2)
+
+    def test_dependency_crash_during_query_records_unknown_usage(self) -> None:
+        exit_code, output, ledger, plan = self._run_with_query_response(
+            (1, "", "Traceback: private detail")
+        )
+
+        self.assertEqual(exit_code, 5)
+        self.assertEqual(output["error"]["code"], "GOOGLE_ROUTES_EXECUTION_FAILED")
+        self.assertIs(output["error"]["billed"], True)
+        self.assertNotIn("private detail", json.dumps(output, ensure_ascii=False))
+        self.assertEqual(len(ledger), 1)
+        self.assertIsNone(ledger[0]["actual_http_requests"])
+        self.assertEqual(ledger[0]["planned_requests"], plan["preview"]["request_count"])
+
+    def test_successful_run_writes_exactly_one_ledger_line(self) -> None:
+        exit_code, output, ledger, _ = self._run_with_query_response((0, "$PLAN$", ""))
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(ledger), 1)
+        self.assertEqual(
+            ledger[0]["actual_http_requests"],
+            output["request_summary"]["actual_http_requests"],
+        )
 
     def test_windows_default_outputs_use_cross_runtime_user_profile_paths(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -1557,6 +1695,8 @@ class RunTests(unittest.TestCase):
         self.assertEqual(calls, ["capabilities", "query"])
         error = json.loads(stdout.getvalue())["error"]
         self.assertEqual(error["code"], "GOOGLE_ROUTES_EXECUTION_FAILED")
+        self.assertIn("credential_file_not_found", error["message"])
+        self.assertNotIn("billed", error)
         self.assertNotIn("private credential detail", json.dumps(error))
         self.assertNotIn("private stderr detail", json.dumps(error))
 
@@ -1718,7 +1858,6 @@ class RunTests(unittest.TestCase):
                 result,
                 plan,
                 output_dir=root / "reports",
-                ledger_path=root / "data" / "usage.jsonl",
                 now=datetime(2026, 9, 12, 12, 5, tzinfo=timezone.utc),
             )
             report = Path(outputs["markdown_report"]).read_text(encoding="utf-8")
@@ -1753,7 +1892,6 @@ class RunTests(unittest.TestCase):
                 result,
                 plan,
                 output_dir=root / "reports",
-                ledger_path=root / "data" / "usage.jsonl",
                 now=datetime(2026, 9, 12, 12, 5, tzinfo=timezone.utc),
             )
             report = Path(outputs["markdown_report"]).read_text(encoding="utf-8")

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import os
@@ -118,7 +119,8 @@ class UrllibTransport:
                 _decode_json_object(error.read(), tolerate_invalid=True),
                 dict(error.headers.items()) if error.headers else {},
             )
-        except (URLError, TimeoutError, OSError) as error:
+        except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
+            # HTTPException covers truncated bodies (IncompleteRead) and bad status lines.
             raise NetworkTransportError("Google Routes 網路請求失敗") from error
 
 
