@@ -22,6 +22,12 @@
 - 內部重構：`scripts/commute_analyzer.py` 拆成 8 個模組（`commute_common`、`commute_dependency`、
   `commute_inputs`、`commute_legacy_v1`、`commute_plan`、`commute_analysis`、`commute_storage` 與入口）。
   只搬移程式，CLI、輸出、`plan_id` 與 exit code 不變；安裝時需要整個 `scripts/` 資料夾（#58）。
+- google-routes 相容性要求統一為 `commute_dependency.REQUIRED_GOOGLE_ROUTES`，`plan`、`run`、發布 smoke
+  與 plan 驗證共用；CLI contract 改為只比 major（`2.x` 都接受），並新增檢查 `max_retries` 為 `2`。
+  `capabilities` 的 `required_google_routes` 以 `cli_contract_major` 取代 `cli_contract_version`，並列出
+  `max_retries` 與 `unconfirmed_request_limit`（#58）。
+- `run` 時 google-routes capabilities 執行失敗或不是 JSON 的錯誤訊息，改為和 `plan` 相同的「請更新
+  google-routes」說明；錯誤代碼與 `path` 不變。
 
 ## [2.1.0] - 2026-12-06
 

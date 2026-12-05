@@ -114,6 +114,7 @@ def capabilities_runner(
                 },
                 "unconfirmed_request_limit": 20,
                 "request_confirmation_field": "confirmed_request_count",
+                "max_retries": 2,
             }
         ),
         "",

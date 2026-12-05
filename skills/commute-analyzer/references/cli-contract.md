@@ -31,7 +31,8 @@ stdin 必須是 `plan-request-v1` 或 `plan-request-v2`，且與 config 使用�
 
 `plan` 只呼叫 `google-routes capabilities`，不讀取 credential、不執行 `query`。兩種輸入都輸出唯一的
 plan v2；`reverse_outbound` 已展開為完整 Points。`plan_id` 是排除該欄位後，以排序 key、無多餘空白
-的 UTF-8 JSON 計算 SHA-256。Plan 含完整私人位置，必須保存在 repository 與 Skill 目錄外。
+的 UTF-8 JSON 計算 SHA-256。計算內容包含 `created_at`，所以每次重新執行 `plan` 都會得到新的
+`plan_id`，使用者確認的永遠是同一份 plan。Plan 含完整私人位置，必須保存在 repository 與 Skill 目錄外。
 
 Preview 分開顯示 Journey 數、Compute Routes request 數、route leg 數、最大 HTTP request、推定 SKU、
 labels 與本機 QPM；不顯示 address 或 Place ID。本機 QPM 不是 Google Cloud quota 或帳單保證。

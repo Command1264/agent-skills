@@ -27,12 +27,14 @@ from commute_common import (
     _require_object,
 )
 from commute_dependency import (
-    INSTALL_COMMAND,
+    REQUIRED_GOOGLE_ROUTES,
     _call_dependency,
     _dependency_error_code,
     _run_google_routes,
     discover_google_routes,
     validate_google_routes_capabilities,
+    verify_dependency,
+    verify_planned_dependency,
 )
 from commute_inputs import (
     _validate_config,
@@ -75,22 +77,26 @@ def capabilities() -> dict[str, object]:
             "plan",
             "run",
         ],
-        "required_google_routes": {
-            "skill_major": 2,
-            "cli_contract_version": "2.0.0",
-            "schema_version": "2",
-            "output_profile": "itinerary_summary",
-            "minimum_points": 2,
-            "maximum_points": 12,
-            "maximum_intermediate_waypoints": 10,
-            "waypoint_order": "fixed",
-        },
+        "required_google_routes": _required_google_routes_summary(),
         "default_weeks": 1,
         "default_weekdays": [1, 2, 3, 4, 5],
         "default_travel_modes": ["TWO_WHEELER", "DRIVE"],
         "default_confirmation_threshold": 20,
         "maximum_confirmation_threshold": MAXIMUM_CONFIRMATION_THRESHOLD,
         "maximum_plan_requests": MAXIMUM_PLAN_REQUESTS,
+    }
+
+
+def _required_google_routes_summary() -> dict[str, object]:
+    required = REQUIRED_GOOGLE_ROUTES
+    return {
+        "skill_major": required["skill_major"],
+        "cli_contract_major": required["cli_contract_major"],
+        "schema_version": required["schema_version"],
+        "output_profile": required["output_profile"],
+        **required["itinerary_limits"],
+        "max_retries": required["max_retries"],
+        "unconfirmed_request_limit": required["unconfirmed_request_limit"],
     }
 
 
@@ -182,26 +188,7 @@ def run_cli(
                 home=effective_home,
             )
             runner = _run_google_routes if dependency_runner is None else dependency_runner
-            exit_code, dependency_stdout, _ = _call_dependency(
-                runner, dependency_path, "capabilities", None, dict(environ)
-            )
-            if exit_code != 0:
-                raise InputError(
-                    "GOOGLE_ROUTES_INCOMPATIBLE",
-                    "google-routes capabilities 執行失敗。請更新 google-routes："
-                    + INSTALL_COMMAND,
-                )
-            try:
-                dependency_capabilities = json.loads(dependency_stdout)
-            except json.JSONDecodeError as exc:
-                raise InputError(
-                    "GOOGLE_ROUTES_INCOMPATIBLE",
-                    "google-routes capabilities 未回傳有效 JSON。請更新 google-routes："
-                    + INSTALL_COMMAND,
-                ) from exc
-            dependency = validate_google_routes_capabilities(
-                dependency_capabilities, dependency_path
-            )
+            dependency = verify_dependency(runner, dependency_path, environ)
             plan = build_plan(
                 request_value,
                 config_value,
@@ -238,50 +225,19 @@ def run_cli(
                         "$.plan_id",
                     )
             dependency = _require_object(plan["dependency"], "$.dependency")
-            dependency_path = Path(
-                _nonempty_string(dependency.get("path"), "$.dependency.path")
-            )
-            resolved_dependency_path = discover_google_routes(
-                environ=environ,
-                commute_skill_dir=Path(__file__).resolve().parents[1],
-                cwd=effective_cwd,
-                home=effective_home,
-            )
-            if resolved_dependency_path != dependency_path.resolve():
-                raise InputError(
-                    "PLAN_DEPENDENCY_CHANGED",
-                    "目前解析的 google-routes 路徑與 plan 不同；請重新執行 plan",
-                    "$.dependency.path",
-                )
-            dependency_path = resolved_dependency_path
             runner = _run_google_routes if dependency_runner is None else dependency_runner
             environment = dict(environ)
-            cap_exit, cap_stdout, _ = _call_dependency(
-                runner, dependency_path, "capabilities", None, environment
+            dependency_path = verify_planned_dependency(
+                dependency,
+                runner,
+                discover_google_routes(
+                    environ=environ,
+                    commute_skill_dir=Path(__file__).resolve().parents[1],
+                    cwd=effective_cwd,
+                    home=effective_home,
+                ),
+                environment,
             )
-            if cap_exit != 0:
-                raise InputError(
-                    "GOOGLE_ROUTES_INCOMPATIBLE",
-                    "google-routes capabilities 執行失敗；請重新執行 plan",
-                    "$.dependency",
-                )
-            try:
-                current_capabilities = json.loads(cap_stdout)
-            except json.JSONDecodeError as exc:
-                raise InputError(
-                    "GOOGLE_ROUTES_INCOMPATIBLE",
-                    "google-routes capabilities 未回傳有效 JSON",
-                    "$.dependency",
-                ) from exc
-            current_dependency = validate_google_routes_capabilities(
-                current_capabilities, dependency_path
-            )
-            if current_dependency != dependency:
-                raise InputError(
-                    "PLAN_DEPENDENCY_CHANGED",
-                    "google-routes 能力或路徑已改變；請重新執行 plan",
-                    "$.dependency",
-                )
             private_paths = default_private_paths(
                 platform_name=effective_platform,
                 environ=environ,

@@ -6,6 +6,7 @@ import copy
 from datetime import date, datetime, timedelta
 from typing import Mapping
 
+from commute_dependency import REQUIRED_GOOGLE_ROUTES, check_dependency_record
 from commute_common import (
     InputError,
     SAFE_REQUEST_ID,
@@ -34,6 +35,8 @@ MAXIMUM_PLAN_REQUESTS = 1000
 # google-routes waits 30 s then 60 s before retrying a 429 without Retry-After.
 RATE_LIMIT_RETRY_WAIT_SECONDS = 90
 BACKGROUND_RECOMMENDED_AFTER_SECONDS = 60
+# Preview counts assume google-routes retries each request at most this many times.
+MAX_RETRIES = int(REQUIRED_GOOGLE_ROUTES["max_retries"])
 
 
 def build_plan(
@@ -173,8 +176,8 @@ def build_plan(
             "planned_leg_count": sum(
                 int(sample["expected_leg_count"]) for sample in samples
             ),
-            "retry_limit": 2,
-            "maximum_http_requests": request_count * 3,
+            "retry_limit": MAX_RETRIES,
+            "maximum_http_requests": request_count * (MAX_RETRIES + 1),
             "rate_limit_qpm": rate_limit_qpm,
             "local_rate_limit_only": True,
             "confirmation_threshold": confirmation_threshold,
@@ -452,64 +455,7 @@ def _validate_input_compatibility(value: object) -> None:
 
 
 def _validate_plan_dependency(value: object) -> None:
-    dependency = _require_object(value, "$.dependency")
-    _reject_unknown(
-        dependency,
-        {
-            "path",
-            "skill_version",
-            "cli_contract_version",
-            "schema_version",
-            "travel_modes",
-            "output_profile",
-            "itinerary_limits",
-        },
-        "$.dependency",
-    )
-    _require_fields(
-        dependency,
-        {
-            "path",
-            "skill_version",
-            "cli_contract_version",
-            "schema_version",
-            "travel_modes",
-            "output_profile",
-            "itinerary_limits",
-        },
-        "$.dependency",
-        "INVALID_PLAN",
-    )
-    _nonempty_string(dependency["path"], "$.dependency.path")
-    version = _nonempty_string(dependency["skill_version"], "$.dependency.skill_version")
-    if version.split(".", 1)[0] != "2":
-        raise InputError(
-            "INVALID_PLAN", "skill_version major 必須是 2", "$.dependency.skill_version"
-        )
-    expected = {
-        "cli_contract_version": "2.0.0",
-        "schema_version": "2",
-        "travel_modes": ["DRIVE", "TWO_WHEELER"],
-        "output_profile": "itinerary_summary",
-    }
-    for key, expected_value in expected.items():
-        if dependency[key] != expected_value:
-            raise InputError(
-                "INVALID_PLAN", f"{key} 不相容", f"$.dependency.{key}"
-            )
-    limits = _require_object(dependency["itinerary_limits"], "$.dependency.itinerary_limits")
-    required_limits = {
-        "minimum_points": 2,
-        "maximum_points": 12,
-        "maximum_intermediate_waypoints": 10,
-        "waypoint_order": "fixed",
-    }
-    if limits != required_limits:
-        raise InputError(
-            "INVALID_PLAN",
-            "itinerary_limits 不相容",
-            "$.dependency.itinerary_limits",
-        )
+    check_dependency_record(value)
 
 
 def _validate_resolved_points(value: object, path: str) -> list[dict[str, object]]:
@@ -577,8 +523,8 @@ def _validate_v2_preview(
         "journey_count": len(journey_definitions),
         "request_count": request_count,
         "planned_leg_count": planned_leg_count,
-        "retry_limit": 2,
-        "maximum_http_requests": request_count * 3,
+        "retry_limit": MAX_RETRIES,
+        "maximum_http_requests": request_count * (MAX_RETRIES + 1),
         "local_rate_limit_only": True,
     }
     for key, expected in checks.items():
