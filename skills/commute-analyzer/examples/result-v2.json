@@ -1,7 +1,7 @@
 {
   "schema_version": "2",
   "analysis_contract_version": "2.0.0",
-  "plan_id": "sha256:afd0a66ac225cece00efa3eac1f1bfa34a7a20ed2f95fab860b90337a211fe05",
+  "plan_id": "sha256:5799d82bad805211634ae6b0e6c762d1f4221b654e9618e07dbfc751db19f3ca",
   "generated_at": "2099-01-05T12:00:00+00:00",
   "status": "success",
   "dependency_path": "/opt/skills/google-routes",

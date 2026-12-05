@@ -17,6 +17,9 @@ SKILL_VERSION = "2.2.0"
 MAXIMUM_CONFIRMATION_THRESHOLD = 20
 MAXIMUM_PLAN_REQUESTS = 1000
 GOOGLE_ROUTES_UNCONFIRMED_REQUEST_LIMIT = 20
+# google-routes waits 30 s then 60 s before retrying a 429 without Retry-After.
+RATE_LIMIT_RETRY_WAIT_SECONDS = 90
+BACKGROUND_RECOMMENDED_AFTER_SECONDS = 60
 CLI_CONTRACT_VERSION = "2.0.0"
 INSTALL_COMMAND = "npx skills add Command1264/agent-skills"
 LEG_TOTAL_TOLERANCE_PER_LEG = 1.0
@@ -293,6 +296,7 @@ def build_plan(
                 "routes_compute_pro": pro,
                 "routes_compute_enterprise": enterprise,
             },
+            "estimated_duration": _estimated_duration(request_count, rate_limit_qpm),
             "journeys": journey_previews,
         },
         "samples": samples,
@@ -1062,9 +1066,16 @@ def _validate_v2_preview(
         "confirmation_threshold",
         "confirmation_required",
         "estimated_sku_requests",
+        "estimated_duration",
         "journeys",
     }
     _reject_unknown(preview, allowed, "$.preview")
+    if "estimated_duration" not in preview:
+        raise InputError(
+            "INVALID_PLAN",
+            "plan 缺少預估執行時間，可能由舊版產生；請重新執行 plan",
+            "$.preview.estimated_duration",
+        )
     _require_fields(preview, allowed, "$.preview", "INVALID_PLAN")
     request_count = len(samples)
     _require_plan_size(request_count)
@@ -1081,7 +1092,15 @@ def _validate_v2_preview(
             raise InputError(
                 "INVALID_PLAN", f"{key} 與 samples 不一致", f"$.preview.{key}"
             )
-    _bounded_int(preview["rate_limit_qpm"], "$.preview.rate_limit_qpm", 1, 3000)
+    rate_limit_qpm = _bounded_int(
+        preview["rate_limit_qpm"], "$.preview.rate_limit_qpm", 1, 3000
+    )
+    if preview["estimated_duration"] != _estimated_duration(request_count, rate_limit_qpm):
+        raise InputError(
+            "INVALID_PLAN",
+            "estimated_duration 與 request_count、rate_limit_qpm 不一致",
+            "$.preview.estimated_duration",
+        )
     threshold = _confirmation_threshold(
         preview["confirmation_threshold"], "$.preview.confirmation_threshold"
     )
@@ -1428,6 +1447,16 @@ def _confirmation_threshold(value: object, path: str) -> int:
             path,
         )
     return value
+
+
+def _estimated_duration(request_count: int, rate_limit_qpm: int) -> dict[str, object]:
+    """Lower bound from local throttling; upper bound adds 429 waits, not HTTP timeouts."""
+    minimum = -(-request_count * 60 // rate_limit_qpm)
+    return {
+        "minimum_seconds": minimum,
+        "maximum_seconds": minimum + request_count * RATE_LIMIT_RETRY_WAIT_SECONDS,
+        "background_recommended": minimum > BACKGROUND_RECOMMENDED_AFTER_SECONDS,
+    }
 
 
 def _require_plan_size(request_count: int) -> None:

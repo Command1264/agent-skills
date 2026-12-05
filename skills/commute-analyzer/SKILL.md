@@ -41,8 +41,8 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
 5. 將 request 由 stdin 傳給 `python scripts/commute_analyzer.py plan`。這一步會尋找 `google-routes`
    並檢查它的 capabilities，但不查詢 API。stdout 的 plan 含完整位置，同樣存到私人工作目錄。
 6. 顯示 plan 的 `plan_id`、日期、Journeys、direction point labels、request／leg 數、最大 HTTP
-   request、模式、推定 SKU 與本機 QPM。提醒使用者在 Google Cloud Console 確認實際 quota；本機
-   QPM 與 SKU 分類不是帳單保證。
+   request、模式、推定 SKU、本機 QPM 與 `estimated_duration` 的預估執行時間（最短到最長）。提醒
+   使用者在 Google Cloud Console 確認實際 quota；本機 QPM 與 SKU 分類不是帳單保證。
 7. request 數大於 `confirmation_threshold`（預設 20）時，取得使用者對同一個完整 `plan_id` 的明確
    確認；plan 有任何變更或過期都重新執行 `plan`。門檻以下仍先顯示預覽。
    - 門檻只能調低（plan request 可設 1–20），不得為了省略確認而提高；超過 20 會被拒絕。
@@ -52,6 +52,10 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
      SKU 前不得帶入；使用者只說「直接跑」時，超過門檻仍要先顯示筆數並等待同意。
 8. 先執行相依 Skill 的 `credentials check`，再將未修改的 plan 傳給 `run`；超過門檻時加上
    `--confirm-plan-id <完整 plan_id>`。`commute-analyzer` 不讀取、傳遞或記錄 API key。
+   `estimated_duration.background_recommended` 為 `true`（最短超過 60 秒）時，用工具的背景執行
+   功能執行 `run`，並把 stdout 導到私人 `work` 資料夾的檔案，結束後再讀取；不得讓工具逾時中斷
+   `run`，因為中斷的是 commute-analyzer，google-routes 子程序可能仍在呼叫付費 API。工具沒有背景
+   執行功能時，請使用者在終端機自行執行。
 9. 檢查 exit code 與 JSON `status`。exit `5` 代表已呼叫付費 API 之後才失敗，可能已計費：
    把錯誤代碼告訴使用者，不要直接重跑同一個 plan。只有完整成功的 `TWO_WHEELER` 必要樣本可參與 Journey ranking；
    degraded／fallback 或失敗會排除該 Journey。DRIVE 不完整只標示補充資料不完整。
