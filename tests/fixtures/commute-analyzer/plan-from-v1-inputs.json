@@ -1,0 +1,192 @@
+{
+  "schema_version": "2",
+  "plan_contract_version": "2.0.0",
+  "created_at": "2099-01-01T12:00:00+00:00",
+  "input_compatibility": {
+    "config_schema_version": "1",
+    "plan_request_schema_version": "1",
+    "adapter": "v1_to_v2"
+  },
+  "dependency": {
+    "path": "/opt/skills/google-routes",
+    "skill_version": "2.2.0",
+    "cli_contract_version": "2.0.0",
+    "schema_version": "2",
+    "travel_modes": [
+      "DRIVE",
+      "TWO_WHEELER"
+    ],
+    "output_profile": "itinerary_summary",
+    "itinerary_limits": {
+      "minimum_points": 2,
+      "maximum_points": 12,
+      "maximum_intermediate_waypoints": 10,
+      "waypoint_order": "fixed"
+    }
+  },
+  "schedule": {
+    "start_date": "2099-01-05",
+    "end_date": "2099-01-11",
+    "weeks": 1,
+    "weekdays": [
+      1
+    ],
+    "dates": [
+      "2099-01-05"
+    ],
+    "utc_offset": "+08:00",
+    "outbound_departure_time": "08:00",
+    "return_departure_time": "18:00",
+    "travel_modes": [
+      "TWO_WHEELER",
+      "DRIVE"
+    ]
+  },
+  "preview": {
+    "journey_count": 1,
+    "request_count": 4,
+    "planned_leg_count": 4,
+    "retry_limit": 2,
+    "maximum_http_requests": 12,
+    "rate_limit_qpm": 60,
+    "local_rate_limit_only": true,
+    "confirmation_threshold": 20,
+    "confirmation_required": false,
+    "estimated_sku_requests": {
+      "routes_compute_pro": 2,
+      "routes_compute_enterprise": 2
+    },
+    "estimated_duration": {
+      "minimum_seconds": 4,
+      "maximum_seconds": 364,
+      "background_recommended": false
+    },
+    "journeys": [
+      {
+        "journey_id": "example-co",
+        "journey_label": "Example Co",
+        "directions": [
+          {
+            "direction": "outbound",
+            "point_labels": [
+              "home",
+              "Example Co"
+            ],
+            "point_count": 2,
+            "intermediate_count": 0,
+            "leg_count": 1
+          },
+          {
+            "direction": "return",
+            "point_labels": [
+              "Example Co",
+              "home"
+            ],
+            "point_count": 2,
+            "intermediate_count": 0,
+            "leg_count": 1
+          }
+        ]
+      }
+    ]
+  },
+  "samples": [
+    {
+      "request_id": "example-co.20990105.outbound.two-wheeler",
+      "journey_id": "example-co",
+      "journey_label": "Example Co",
+      "date": "2099-01-05",
+      "direction": "outbound",
+      "points": [
+        {
+          "label": "home",
+          "location": {
+            "address": "1 Example Road, Example City"
+          }
+        },
+        {
+          "label": "Example Co",
+          "location": {
+            "place_id": "ChIJExampleCompany"
+          }
+        }
+      ],
+      "travel_mode": "TWO_WHEELER",
+      "departure_time": "2099-01-05T08:00:00+08:00",
+      "expected_leg_count": 1
+    },
+    {
+      "request_id": "example-co.20990105.outbound.drive",
+      "journey_id": "example-co",
+      "journey_label": "Example Co",
+      "date": "2099-01-05",
+      "direction": "outbound",
+      "points": [
+        {
+          "label": "home",
+          "location": {
+            "address": "1 Example Road, Example City"
+          }
+        },
+        {
+          "label": "Example Co",
+          "location": {
+            "place_id": "ChIJExampleCompany"
+          }
+        }
+      ],
+      "travel_mode": "DRIVE",
+      "departure_time": "2099-01-05T08:00:00+08:00",
+      "expected_leg_count": 1
+    },
+    {
+      "request_id": "example-co.20990105.return.two-wheeler",
+      "journey_id": "example-co",
+      "journey_label": "Example Co",
+      "date": "2099-01-05",
+      "direction": "return",
+      "points": [
+        {
+          "label": "Example Co",
+          "location": {
+            "place_id": "ChIJExampleCompany"
+          }
+        },
+        {
+          "label": "home",
+          "location": {
+            "address": "1 Example Road, Example City"
+          }
+        }
+      ],
+      "travel_mode": "TWO_WHEELER",
+      "departure_time": "2099-01-05T18:00:00+08:00",
+      "expected_leg_count": 1
+    },
+    {
+      "request_id": "example-co.20990105.return.drive",
+      "journey_id": "example-co",
+      "journey_label": "Example Co",
+      "date": "2099-01-05",
+      "direction": "return",
+      "points": [
+        {
+          "label": "Example Co",
+          "location": {
+            "place_id": "ChIJExampleCompany"
+          }
+        },
+        {
+          "label": "home",
+          "location": {
+            "address": "1 Example Road, Example City"
+          }
+        }
+      ],
+      "travel_mode": "DRIVE",
+      "departure_time": "2099-01-05T18:00:00+08:00",
+      "expected_leg_count": 1
+    }
+  ],
+  "plan_id": "sha256:ceec9460d1c07464dbbdbb8d29ae9dd720fe96e830ae71c7eab81a84bd96522d"
+}

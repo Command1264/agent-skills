@@ -1,0 +1,284 @@
+"""Private paths, config location, reports and the usage ledger."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Mapping, TextIO
+
+from commute_common import (
+    InputError,
+    _require_object,
+)
+
+
+def default_private_paths(
+    *, platform_name: str, environ: Mapping[str, str], home: Path
+) -> dict[str, Path]:
+    if platform_name == "win32":
+        config_base = home / ".config"
+        data_base = home / ".local" / "share"
+    elif platform_name == "darwin":
+        config_base = home / "Library" / "Application Support"
+        data_base = config_base
+    else:
+        config_base = Path(environ.get("XDG_CONFIG_HOME", str(home / ".config")))
+        data_base = Path(environ.get("XDG_DATA_HOME", str(home / ".local" / "share")))
+    relative = Path("command1264-skills") / "commute-analyzer"
+    config = Path(
+        environ.get(
+            "COMMUTE_ANALYZER_CONFIG",
+            str(config_base / relative / "config.json"),
+        )
+    )
+    data = data_base / relative
+    return {
+        "config": config,
+        "data": data,
+        "reports": data / "reports",
+        "ledger": data / "usage.jsonl",
+    }
+
+
+def legacy_windows_private_paths(
+    *, environ: Mapping[str, str], home: Path
+) -> dict[str, Path]:
+    config_base = Path(environ.get("APPDATA", str(home / "AppData" / "Roaming")))
+    data_base = Path(environ.get("LOCALAPPDATA", str(home / "AppData" / "Local")))
+    relative = Path("command1264-skills") / "commute-analyzer"
+    data = data_base / relative
+    return {
+        "config": config_base / relative / "config.json",
+        "data": data,
+        "reports": data / "reports",
+        "ledger": data / "usage.jsonl",
+    }
+
+
+def resolve_private_config(
+    *, platform_name: str, environ: Mapping[str, str], home: Path
+) -> dict[str, object]:
+    default_environ = {
+        key: value
+        for key, value in environ.items()
+        if key != "COMMUTE_ANALYZER_CONFIG"
+    }
+    default_path = default_private_paths(
+        platform_name=platform_name,
+        environ=default_environ,
+        home=home,
+    )["config"]
+    override = environ.get("COMMUTE_ANALYZER_CONFIG")
+    legacy_path = None
+    if platform_name == "win32":
+        legacy_path = legacy_windows_private_paths(environ=environ, home=home)["config"]
+    if override:
+        path = Path(override)
+        source = "environment_override"
+        migration_required = False
+        warnings: list[dict[str, str]] = []
+    elif default_path.is_file() or legacy_path is None or not legacy_path.is_file():
+        path = default_path
+        source = "cross_runtime_default"
+        migration_required = False
+        warnings = []
+    else:
+        path = legacy_path
+        source = "legacy_windows_appdata"
+        migration_required = True
+        warnings = [
+            {
+                "code": "legacy_windows_appdata_path",
+                "message": (
+                    "目前使用舊 Windows AppData config；"
+                    "請人工移至跨 runtime 預設路徑"
+                ),
+            }
+        ]
+    return {
+        "path": path,
+        "default_path": default_path,
+        "source": source,
+        "configured": path.is_file(),
+        "migration_required": migration_required,
+        "legacy_path": legacy_path,
+        "warnings": warnings,
+    }
+
+
+def _config_metadata(resolution: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "path": str(resolution["path"]),
+        "default_path": str(resolution["default_path"]),
+        "source": resolution["source"],
+        "configured": resolution["configured"],
+        "migration_required": resolution["migration_required"],
+        "legacy_path": (
+            str(resolution["legacy_path"])
+            if resolution["legacy_path"] is not None
+            else None
+        ),
+        "warnings": resolution["warnings"],
+    }
+
+
+def _print_config_warnings(
+    resolution: Mapping[str, object], stderr: TextIO
+) -> None:
+    warnings = resolution.get("warnings")
+    if not isinstance(warnings, list):
+        return
+    for warning in warnings:
+        if not isinstance(warning, dict):
+            continue
+        print(
+            f"Config warning [{warning.get('code')}]: {warning.get('message')}",
+            file=stderr,
+        )
+
+
+def write_private_outputs(
+    analysis: Mapping[str, object],
+    plan: Mapping[str, object],
+    *,
+    output_dir: Path,
+    now: datetime,
+) -> dict[str, str]:
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        report_id = str(plan["plan_id"]).split(":", 1)[-1][:12]
+        stem = f"{now.date().isoformat()}-{report_id}"
+        json_path = output_dir / f"{stem}.json"
+        markdown_path = output_dir / f"{stem}.md"
+        with json_path.open("w", encoding="utf-8", newline="\n") as stream:
+            json.dump(analysis, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        markdown_path.write_text(_render_markdown(analysis), encoding="utf-8", newline="\n")
+    except OSError as error:
+        raise InputError(
+            "PRIVATE_OUTPUT_FAILED",
+            "無法寫入私人報告",
+            "$outputs",
+        ) from error
+    return {
+        "json_report": str(json_path.resolve()),
+        "markdown_report": str(markdown_path.resolve()),
+    }
+
+
+def append_usage_ledger(
+    plan: Mapping[str, object],
+    route_result: object,
+    *,
+    ledger_path: Path,
+    now: datetime,
+) -> None:
+    """Append one usage line from google-routes' own result, before any analysis.
+
+    Counts are null when google-routes returned no readable result (for example it
+    crashed mid-batch); some requests may still have been billed.
+    """
+    preview = _require_object(plan.get("preview"), "$.preview")
+    schedule = _require_object(plan.get("schedule"), "$.schedule")
+    results = route_result.get("results") if isinstance(route_result, dict) else None
+    counts: dict[str, int | None] = dict.fromkeys(
+        ("actual_http_requests", "success", "degraded", "failed", "retries")
+    )
+    if isinstance(results, list):
+        items = [item for item in results if isinstance(item, dict)]
+        attempts = sum(
+            item["attempts"] for item in items if type(item.get("attempts")) is int
+        )
+        counts = {
+            "actual_http_requests": attempts,
+            "success": sum(1 for item in items if item.get("status") == "success"),
+            "degraded": sum(1 for item in items if item.get("status") == "degraded"),
+            "failed": sum(
+                1 for item in items if item.get("status") not in {"success", "degraded"}
+            ),
+            "retries": max(0, attempts - len(items)),
+        }
+    ledger_entry = {
+        "schema_version": "2",
+        "executed_at": now.isoformat(),
+        "plan_id": plan["plan_id"],
+        "planned_requests": preview["request_count"],
+        **counts,
+        "travel_modes": schedule["travel_modes"],
+        "estimated_sku_requests": preview["estimated_sku_requests"],
+    }
+    try:
+        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        with ledger_path.open("a", encoding="utf-8", newline="\n") as stream:
+            stream.write(json.dumps(ledger_entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+    except OSError as error:
+        raise InputError(
+            "PRIVATE_OUTPUT_FAILED",
+            "無法寫入 usage ledger",
+            "$outputs.usage_ledger",
+        ) from error
+
+
+def _render_markdown(analysis: Mapping[str, object]) -> str:
+    lines = [
+        "# 預測通勤分析",
+        "",
+        "> 本報告使用未來 Routes API 預測樣本，不是歷史實際通勤紀錄。",
+        "",
+    ]
+    ranking = analysis.get("ranking")
+    if isinstance(ranking, list) and ranking:
+        lines.extend(["## 機車通勤排名", ""])
+        for item in ranking:
+            lines.append(
+                f"{item['rank']}. {_markdown_text(item['journey_label'])}："
+                f"每日來回平均 {_format_seconds(item['daily_round_trip_average_seconds'])}"
+            )
+        lines.append("")
+    lines.extend(["## 行程結果", ""])
+    for journey in analysis.get("journeys", []):
+        lines.extend([f"### {_markdown_text(journey['journey_label'])}", ""])
+        if not journey["ranking_eligible"]:
+            reasons = journey.get("ranking_exclusion_reasons", [])
+            explanation = "、".join(str(reason) for reason in reasons)
+            lines.append(f"- 排名：不納入（{explanation}）")
+        for mode, mode_result in journey["modes"].items():
+            lines.append(f"- {mode}：{'完整' if mode_result['complete'] else '不完整'}")
+            statistics_value = mode_result["statistics"]
+            _append_markdown_statistics(lines, "去程", statistics_value["outbound"])
+            _append_markdown_statistics(lines, "回程", statistics_value["return"])
+            _append_markdown_statistics(
+                lines, "每日來回", statistics_value["daily_round_trip"]
+            )
+            if mode_result["weekly_total_seconds"] is not None:
+                lines.append(f"  - 每週合計：{_format_seconds(mode_result['weekly_total_seconds'])}")
+                lines.append(
+                    f"  - 四週月估算：{_format_seconds(mode_result['four_week_month_estimate_seconds'])}"
+                )
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _markdown_text(value: object) -> str:
+    text = str(value).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    return re.sub(r"([\\`*_[\]{}()#+\-.!|>])", r"\\\1", text)
+
+
+def _append_markdown_statistics(
+    lines: list[str], label: str, value: Mapping[str, object] | None
+) -> None:
+    if value is None:
+        return
+    lines.append(
+        f"  - {label}：平均 {_format_seconds(value['average_seconds'])}；"
+        f"中位數 {_format_seconds(value['median_seconds'])}；"
+        f"最短 {_format_seconds(value['minimum_seconds'])}；"
+        f"最長 {_format_seconds(value['maximum_seconds'])}"
+    )
+
+
+def _format_seconds(value: int | float) -> str:
+    minutes = float(value) / 60
+    return f"{value} 秒（{minutes:.1f} 分鐘）"
