@@ -26,7 +26,7 @@
       "items": {"enum": ["DRIVE", "TWO_WHEELER"]}
     },
     "rate_limit_qpm": {"type": "integer", "minimum": 1, "maximum": 3000},
-    "confirmation_threshold": {"type": "integer", "minimum": 1, "maximum": 1000},
+    "confirmation_threshold": {"type": "integer", "minimum": 1, "maximum": 20},
     "schedule_mode": {"const": "fixed_departure"},
     "journeys": {
       "type": "array",

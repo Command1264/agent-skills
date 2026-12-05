@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -146,6 +146,8 @@ def itinerary_capabilities() -> dict[str, object]:
             "intermediate_type": "stopover",
             "optimization_supported": False,
         },
+        "unconfirmed_request_limit": 20,
+        "request_confirmation_field": "confirmed_request_count",
     }
 
 
@@ -220,7 +222,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.1.0",
+                "skill_version": "2.2.0",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -247,6 +249,8 @@ class CapabilitiesTests(unittest.TestCase):
                 "default_weekdays": [1, 2, 3, 4, 5],
                 "default_travel_modes": ["TWO_WHEELER", "DRIVE"],
                 "default_confirmation_threshold": 20,
+                "maximum_confirmation_threshold": 20,
+                "maximum_plan_requests": 1000,
             },
         )
 
@@ -330,6 +334,8 @@ class DependencyTests(unittest.TestCase):
                 "intermediate_type": "stopover",
                 "optimization_supported": False,
             },
+            "unconfirmed_request_limit": 20,
+            "request_confirmation_field": "confirmed_request_count",
         }
 
         actual = commute_analyzer.validate_google_routes_capabilities(
@@ -774,6 +780,8 @@ class PlanTests(unittest.TestCase):
                     "intermediate_type": "stopover",
                     "optimization_supported": False,
                 },
+                "unconfirmed_request_limit": 20,
+                "request_confirmation_field": "confirmed_request_count",
             }), ""
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1969,6 +1977,169 @@ class RunTests(unittest.TestCase):
             )
 
         self.assertEqual(context.exception.code, "GOOGLE_ROUTES_RESULT_INCOMPATIBLE")
+
+
+class PaidRequestLimitTests(unittest.TestCase):
+    """Agents may lower the confirmation threshold but never raise it."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    @staticmethod
+    def config_with_companies(count: int) -> dict[str, object]:
+        config = private_config()
+        config["companies"] = [
+            {
+                "id": f"company-{index}",
+                "name": f"示例公司 {index}",
+                "location": {"address": f"示例市公司路 {index} 號"},
+            }
+            for index in range(count)
+        ]
+        return config
+
+    def test_plan_request_threshold_above_twenty_is_rejected(self) -> None:
+        for threshold in (21, 1000):
+            with self.subTest(threshold=threshold):
+                with self.assertRaises(commute_analyzer.InputError) as caught:
+                    commute_analyzer.build_plan(
+                        {"schema_version": "1", "confirmation_threshold": threshold},
+                        private_config(),
+                        dependency(),
+                        now=self.NOW,
+                    )
+
+                self.assertEqual(caught.exception.code, "INVALID_INPUT")
+                self.assertEqual(caught.exception.path, "$.confirmation_threshold")
+
+    def test_plan_request_may_lower_threshold(self) -> None:
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1", "confirmation_threshold": 5},
+            private_config(),
+            dependency(),
+            now=self.NOW,
+        )
+
+        self.assertEqual(plan["preview"]["request_count"], 20)
+        self.assertEqual(plan["preview"]["confirmation_threshold"], 5)
+        self.assertIs(plan["preview"]["confirmation_required"], True)
+
+    def test_plan_over_one_thousand_requests_is_too_large(self) -> None:
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.build_plan(
+                {"schema_version": "1", "weeks": 4},
+                self.config_with_companies(13),
+                dependency(),
+                now=self.NOW,
+            )
+
+        self.assertEqual(caught.exception.code, "PLAN_TOO_LARGE")
+        self.assertIn("1040", caught.exception.message)
+
+    def test_plan_of_exactly_one_thousand_requests_is_allowed(self) -> None:
+        config = self.config_with_companies(25)
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1", "weeks": 1},
+            config,
+            dependency(),
+            now=self.NOW,
+        )
+
+        self.assertEqual(plan["preview"]["request_count"], 500)
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1", "weeks": 2},
+            config,
+            dependency(),
+            now=self.NOW,
+        )
+        self.assertEqual(plan["preview"]["request_count"], 1000)
+
+    def test_capabilities_advertise_fixed_limits(self) -> None:
+        result = commute_analyzer.capabilities()
+
+        self.assertEqual(result["default_confirmation_threshold"], 20)
+        self.assertEqual(result["maximum_confirmation_threshold"], 20)
+        self.assertEqual(result["maximum_plan_requests"], 1000)
+
+    def test_google_routes_without_request_confirmation_is_incompatible(self) -> None:
+        capabilities_value = itinerary_capabilities()
+        del capabilities_value["unconfirmed_request_limit"]
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_google_routes_capabilities(
+                capabilities_value, Path("google-routes")
+            )
+
+        self.assertEqual(caught.exception.code, "GOOGLE_ROUTES_INCOMPATIBLE")
+        self.assertIn("unconfirmed_request_limit", caught.exception.message)
+
+    def run_confirmed_plan(self, company_count: int) -> list[object]:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            google_routes = root / "google-routes"
+            DependencyTests._make_skill(google_routes)
+            dependency_info = dependency()
+            dependency_info["path"] = str(google_routes.resolve())
+            plan = commute_analyzer.build_plan(
+                {"schema_version": "1"},
+                self.config_with_companies(company_count),
+                dependency_info,
+                now=self.NOW,
+            )
+            payloads: list[object] = []
+
+            def dependency_runner(
+                skill_path: Path,
+                command: str,
+                payload: object,
+                environ: dict[str, str],
+            ) -> tuple[int, str, str]:
+                del skill_path, environ
+                if command == "capabilities":
+                    return 0, json.dumps(itinerary_capabilities()), ""
+                payloads.append(payload)
+                return 0, json.dumps(route_result_for_plan(plan)), ""
+
+            exit_code = commute_analyzer.run_cli(
+                [
+                    "run",
+                    "--confirm-plan-id",
+                    plan["plan_id"],
+                    "--output-dir",
+                    str(root / "reports"),
+                ],
+                stdin=io.StringIO(json.dumps(plan)),
+                stdout=io.StringIO(),
+                stderr=io.StringIO(),
+                environ={
+                    "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
+                    "XDG_DATA_HOME": str(root / "data"),
+                },
+                cwd=root,
+                home=root / "home",
+                platform_name="linux",
+                now=self.NOW + timedelta(minutes=5),
+                dependency_runner=dependency_runner,
+            )
+
+        self.assertEqual(exit_code, 0)
+        return payloads
+
+    def test_confirmed_large_run_passes_exact_count_to_google_routes(self) -> None:
+        payloads = self.run_confirmed_plan(2)
+
+        self.assertEqual(len(payloads), 1)
+        query = payloads[0]
+        assert isinstance(query, dict)
+        self.assertEqual(len(query["requests"]), 40)
+        self.assertEqual(query["confirmed_request_count"], 40)
+
+    def test_small_run_sends_no_confirmation_field(self) -> None:
+        payloads = self.run_confirmed_plan(1)
+
+        query = payloads[0]
+        assert isinstance(query, dict)
+        self.assertEqual(len(query["requests"]), 20)
+        self.assertNotIn("confirmed_request_count", query)
 
 
 class PrivatePathTests(unittest.TestCase):

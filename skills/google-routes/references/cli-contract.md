@@ -23,6 +23,12 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 與終點。每個 location 必須且只能使用 `address` 或 `place_id`；label 只供本機結果對應，
 不送給 Google。所有 object 都拒絕未知欄位。
 
+`requests` 超過 20 筆時，envelope 必須帶 `confirmed_request_count`，值等於 `requests` 的筆數；
+缺少、不是正整數或筆數不同時 exit `2`、`invalid_input`（`path` 為 `$.confirmed_request_count`），
+不讀取 credential、不呼叫 API。20 筆以下可省略；有提供時同樣必須等於筆數。這個欄位只代表
+呼叫者宣告使用者已確認該筆數，程式無法驗證使用者是否在場。`capabilities` 以
+`unconfirmed_request_limit: 20` 與 `request_confirmation_field: "confirmed_request_count"` 公開此規則。
+
 `DRIVE` 固定對應 `TRAFFIC_AWARE_OPTIMAL` 與 `BEST_GUESS`；`TWO_WHEELER` 固定對應
 `TRAFFIC_AWARE`，不傳送 `trafficModel`。兩者都只請求主要建議路線。
 

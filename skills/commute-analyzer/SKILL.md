@@ -45,6 +45,11 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    QPM 與 SKU 分類不是帳單保證。
 7. request 數大於 `confirmation_threshold`（預設 20）時，取得使用者對同一個完整 `plan_id` 的明確
    確認；plan 有任何變更或過期都重新執行 `plan`。門檻以下仍先顯示預覽。
+   - 門檻只能調低（plan request 可設 1–20），不得為了省略確認而提高；超過 20 會被拒絕。
+   - 一個 plan 最多 1000 筆 request，超過回 `PLAN_TOO_LARGE`，請使用者減少 Journeys、週數、
+     星期或交通方式，不要拆成多個 plan 繞過。
+   - `--confirm-plan-id` 只證明 plan 沒被修改，不代表使用者同意。使用者沒看到 request 數與推定
+     SKU 前不得帶入；使用者只說「直接跑」時，超過門檻仍要先顯示筆數並等待同意。
 8. 先執行相依 Skill 的 `credentials check`，再將未修改的 plan 傳給 `run`；超過門檻時加上
    `--confirm-plan-id <完整 plan_id>`。`commute-analyzer` 不讀取、傳遞或記錄 API key。
 9. 檢查 exit code 與 JSON `status`。exit `5` 代表已呼叫付費 API 之後才失敗，可能已計費：
@@ -94,5 +99,6 @@ Get-Content -Raw -Encoding UTF8 "$work\plan.json" | python scripts/commute_analy
 - 找不到相容的 `google-routes`，或目前 path／capabilities 與 plan 記錄不同。
 - config、request 或 plan 有未知欄位、型別錯誤、跨版本、重複 ID／label 或無效 return。
 - plan v1、`plan_id` 不一致、departure 已到期，或超過門檻但確認 token 不同。
+- plan request 的 `confirmation_threshold` 超過 20，或 plan 超過 1000 筆 request（`PLAN_TOO_LARGE`）。
 - provider 的 request IDs、mode、Points、legs、labels 或 totals 與 plan 不一致。
 - credential 無效、私人輸出無法安全寫入，或使用者要求尚未支援的 `target_arrival`。

@@ -28,8 +28,11 @@ HTTP request，也不解析 Google 原始 response。
 5. 在任何外部呼叫前顯示 request 數、交通模式、profile、每條路線的中途點數、最多兩次重試、
    推定 SKU 與本機 QPM。`DRIVE` 目前推定為 Compute Routes Pro，`TWO_WHEELER` 推定為
    Compute Routes Enterprise；仍以使用者當下的 Cloud Console 為準。
-6. 正常 request 數不超過 20 時，在顯示預覽後執行；超過 20 時，先取得使用者對
-   該批次內容的明確確認。輸入改變後重新預覽與確認。
+6. request 數不超過 20 時，在顯示預覽後執行。超過 20 時，程式要求 envelope 帶
+   `confirmed_request_count`，且必須等於實際 request 數，否則 exit `2`、不呼叫 API。
+   只有使用者看過這次的筆數、模式與推定 SKU，並明確同意後，才填入這個欄位；使用者
+   只說「直接跑」時仍要先顯示筆數並等待同意。不得為了繞過上限而把批次拆成多個 20 筆以下的
+   `query`。輸入改變後重新預覽與確認。
 7. 將 UTF-8 JSON 由 stdin 傳給 `python scripts/google_routes.py query`。含地址或 Place ID 的
    request 檔放在私人工作目錄（Windows 為
    `%USERPROFILE%\.local\share\command1264-skills\google-routes\work\`，
@@ -94,5 +97,6 @@ pipe 前先設定 `$OutputEncoding`。跨平台 shell 可使用等價的 stdin p
 - `departure_time` 不是含明確 offset 的未來時間。
 - secret file 缺少、無效、權限不安全、仍存在舊 `GOOGLE_MAPS_API_KEY`，或 endpoint 不是
   本 Skill 固定的 Google Routes HTTPS endpoint。
-- 超過 20 筆但尚未取得相同批次內容的明確確認。
+- 超過 20 筆但尚未取得使用者對相同批次筆數的明確確認，或 `confirmed_request_count`
+  與實際 request 數不同。
 - 真實 smoke 輸入超過兩筆、同模式超過一筆，或沒有明確 opt-in flag。

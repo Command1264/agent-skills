@@ -145,7 +145,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(stderr.getvalue(), "")
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result["skill_version"], "2.1.1")
+        self.assertEqual(result["skill_version"], "2.2.0")
         self.assertEqual(result["cli_contract_version"], "2.0.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["travel_modes"], ["DRIVE", "TWO_WHEELER"])
@@ -155,7 +155,7 @@ class ContractTests(unittest.TestCase):
     def test_capabilities_advertise_fixed_order_itinerary_contract(self) -> None:
         result = google_routes.capabilities()
 
-        self.assertEqual(result["skill_version"], "2.1.1")
+        self.assertEqual(result["skill_version"], "2.2.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["output_profiles"], ["summary", "itinerary_summary"])
         self.assertEqual(
@@ -665,6 +665,74 @@ class StdinEncodingTests(unittest.TestCase):
 
         self.assertEqual(exit_code, 2)
         self.assertIn("smoke input 無效", stderr.getvalue())
+
+
+class RequestConfirmationTests(unittest.TestCase):
+    """Batches above the unconfirmed limit need an explicit request count."""
+
+    def large_batch(self, count: int) -> dict[str, object]:
+        return batch(*(route_request(f"route-{index}") for index in range(count)))
+
+    def test_capabilities_advertise_unconfirmed_request_limit(self) -> None:
+        result = google_routes.capabilities()
+
+        self.assertEqual(result["unconfirmed_request_limit"], 20)
+        self.assertEqual(result["request_confirmation_field"], "confirmed_request_count")
+
+    def test_twenty_requests_need_no_confirmation(self) -> None:
+        validated = google_routes.validate_batch(self.large_batch(20))
+
+        self.assertEqual(len(validated["requests"]), 20)
+
+    def test_confirmed_count_equal_to_request_count_allows_large_batch(self) -> None:
+        payload = self.large_batch(21)
+        payload["confirmed_request_count"] = 21
+
+        validated = google_routes.validate_batch(payload)
+
+        self.assertEqual(len(validated["requests"]), 21)
+
+    def test_unconfirmed_large_batch_exits_two_without_any_call(self) -> None:
+        transport = FakeTransport([])
+        stdout = io.StringIO()
+
+        exit_code = google_routes.run(
+            ["query"],
+            stdin=io.StringIO(json.dumps(self.large_batch(21), ensure_ascii=False)),
+            stdout=stdout,
+            stderr=io.StringIO(),
+            environ={"GOOGLE_MAPS_API_KEY": "test-key"},
+            transport=transport,
+        )
+
+        self.assertEqual(exit_code, 2)
+        error = json.loads(stdout.getvalue())["error"]
+        self.assertEqual(error["code"], "invalid_input")
+        self.assertEqual(error["path"], "$.confirmed_request_count")
+        self.assertEqual(transport.calls, [])
+
+    def test_confirmed_count_must_match_request_count(self) -> None:
+        cases = [(21, 20), (21, 22), (1, 5)]
+        for request_count, confirmed in cases:
+            with self.subTest(request_count=request_count, confirmed=confirmed):
+                payload = self.large_batch(request_count)
+                payload["confirmed_request_count"] = confirmed
+
+                with self.assertRaises(google_routes.InputError) as caught:
+                    google_routes.validate_batch(payload)
+
+                self.assertEqual(caught.exception.path, "$.confirmed_request_count")
+
+    def test_confirmed_count_rejects_non_positive_integers(self) -> None:
+        for value in (None, 0, -1, True, "21", 21.0):
+            with self.subTest(value=value):
+                payload = self.large_batch(21)
+                payload["confirmed_request_count"] = value
+
+                with self.assertRaises(google_routes.InputError) as caught:
+                    google_routes.validate_batch(payload)
+
+                self.assertEqual(caught.exception.path, "$.confirmed_request_count")
 
 
 class ExampleTests(unittest.TestCase):

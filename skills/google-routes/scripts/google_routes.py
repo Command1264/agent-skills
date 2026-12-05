@@ -20,7 +20,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import google_routes_credentials
 
 
-SKILL_VERSION = "2.1.1"
+SKILL_VERSION = "2.2.0"
+UNCONFIRMED_REQUEST_LIMIT = 20
+_ABSENT = object()
 CLI_CONTRACT_VERSION = "2.0.0"
 SCHEMA_VERSION = "1"
 SUPPORTED_SCHEMA_VERSIONS = ("1", "2")
@@ -194,6 +196,8 @@ def capabilities() -> dict[str, object]:
         "default_rate_limit_qpm": 60,
         "rate_limit_qpm_range": {"minimum": 1, "maximum": 3000},
         "max_retries": MAX_RETRIES,
+        "unconfirmed_request_limit": UNCONFIRMED_REQUEST_LIMIT,
+        "request_confirmation_field": "confirmed_request_count",
     }
 
 
@@ -201,7 +205,13 @@ def validate_batch(value: object) -> dict[str, object]:
     payload = _require_object(value, "$")
     _reject_unknown(
         payload,
-        {"schema_version", "profile", "rate_limit_qpm", "requests"},
+        {
+            "schema_version",
+            "profile",
+            "rate_limit_qpm",
+            "confirmed_request_count",
+            "requests",
+        },
         "$",
     )
     _require_fields(payload, {"schema_version", "profile", "requests"}, "$")
@@ -219,6 +229,9 @@ def validate_batch(value: object) -> dict[str, object]:
     requests = payload["requests"]
     if not isinstance(requests, list) or not requests:
         raise InputError("$.requests", "必須是至少包含一筆的陣列")
+    _validate_request_confirmation(
+        payload.get("confirmed_request_count", _ABSENT), len(requests)
+    )
 
     request_ids: set[str] = set()
     validated_requests: list[dict[str, object]] = []
@@ -294,6 +307,26 @@ def validate_batch(value: object) -> dict[str, object]:
         "rate_limit_qpm": qpm,
         "requests": validated_requests,
     }
+
+
+def _validate_request_confirmation(confirmed: object, request_count: int) -> None:
+    """Require an explicit, exact count before sending a large paid batch."""
+    path = "$.confirmed_request_count"
+    if confirmed is _ABSENT:
+        if request_count > UNCONFIRMED_REQUEST_LIMIT:
+            raise InputError(
+                path,
+                f"一次超過 {UNCONFIRMED_REQUEST_LIMIT} 筆付費請求；"
+                f"使用者確認筆數後，帶入 confirmed_request_count = {request_count}",
+            )
+        return
+    if isinstance(confirmed, bool) or not isinstance(confirmed, int) or confirmed < 1:
+        raise InputError(path, "必須是正整數")
+    if confirmed != request_count:
+        raise InputError(
+            path,
+            f"確認的筆數 {confirmed} 與實際請求數 {request_count} 不同；請讓使用者重新確認",
+        )
 
 
 def build_provider_request(item: Mapping[str, object]) -> dict[str, object]:

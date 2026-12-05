@@ -42,6 +42,13 @@ stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency disc
 輸出寫入前以 `LEGACY_PLAN_REQUIRES_REGENERATION` 拒絕。request 數大於
 `confirmation_threshold` 時，`--confirm-plan-id` 必須等於完整 `plan_id`。
 
+`confirmation_threshold` 預設 20，plan request 只能設 1–20（只能調低）；超過時 exit `2`、
+`INVALID_INPUT`。plan 超過 1000 筆 request 時，`plan` 與 `run` 都以 `PLAN_TOO_LARGE` 拒絕。
+request 超過 20 筆時，`run` 在確認後自動於 query 帶入 `confirmed_request_count`，因此需要
+google-routes 2.2.0 以上（capabilities 含 `unconfirmed_request_limit: 20`），否則回
+`GOOGLE_ROUTES_INCOMPATIBLE`。`capabilities` 以 `maximum_confirmation_threshold` 與
+`maximum_plan_requests` 公開這兩個上限。
+
 執行順序：
 
 1. 驗證 plan schema、hash、期限、sample matrix、預覽數學及確認 token。
