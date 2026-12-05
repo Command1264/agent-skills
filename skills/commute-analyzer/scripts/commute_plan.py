@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import copy
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Mapping
 
 from commute_dependency import REQUIRED_GOOGLE_ROUTES, check_dependency_record
 from commute_common import (
     InputError,
-    SAFE_REQUEST_ID,
     _bounded_int,
     _content_id,
     _label,
@@ -68,17 +67,75 @@ def build_plan(
         normalized["confirmation_threshold"], "$.confirmation_threshold"
     )
 
-    selected_dates = [
+    selected_dates = _selected_dates(start, weeks, weekdays)
+    if not selected_dates:
+        raise InputError("INVALID_INPUT", "沒有符合 weekdays 的取樣日期", "$.weekdays")
+    journeys = normalized["journeys"]
+    assert isinstance(journeys, list)
+    samples = _expand_samples(
+        journeys, selected_dates, outbound_time, return_time, offset, modes
+    )
+    if any(
+        datetime.fromisoformat(str(sample["departure_time"])) <= now.astimezone(offset)
+        for sample in samples
+    ):
+        raise InputError(
+            "DEPARTURE_NOT_FUTURE",
+            "所有 departure_time 都必須晚於目前時間",
+            "$.start_date",
+        )
+    _require_plan_size(len(samples))
+    plan_without_id: dict[str, object] = {
+        "schema_version": "2",
+        "plan_contract_version": "2.0.0",
+        "created_at": now.isoformat(),
+        "input_compatibility": {
+            "config_schema_version": normalized["config_schema_version"],
+            "plan_request_schema_version": normalized[
+                "plan_request_schema_version"
+            ],
+            "adapter": normalized["adapter"],
+        },
+        "dependency": copy.deepcopy(dict(dependency_value)),
+        "schedule": _build_schedule(
+            start,
+            weeks,
+            weekdays,
+            selected_dates,
+            str(normalized["utc_offset"]),
+            outbound_time,
+            return_time,
+            modes,
+        ),
+        "preview": _build_preview(
+            journeys, samples, rate_limit_qpm, confirmation_threshold
+        ),
+        "samples": samples,
+    }
+    return {
+        **plan_without_id,
+        "plan_id": _content_id(plan_without_id),
+    }
+
+
+def _selected_dates(start: date, weeks: int, weekdays: list[int]) -> list[date]:
+    return [
         start + timedelta(days=day_index)
         for day_index in range(weeks * 7)
         if (start + timedelta(days=day_index)).isoweekday() in weekdays
     ]
-    if not selected_dates:
-        raise InputError("INVALID_INPUT", "沒有符合 weekdays 的取樣日期", "$.weekdays")
 
+
+def _expand_samples(
+    journeys: list[object],
+    selected_dates: list[date],
+    outbound_time: time,
+    return_time: time,
+    offset: timezone,
+    modes: list[str],
+) -> list[dict[str, object]]:
+    """Expand dates x Journeys x directions x modes into ordered samples."""
     samples: list[dict[str, object]] = []
-    journeys = normalized["journeys"]
-    assert isinstance(journeys, list)
     for sample_date in selected_dates:
         for journey in journeys:
             assert isinstance(journey, dict)
@@ -89,12 +146,6 @@ def build_plan(
                 points = journey[direction]
                 assert isinstance(points, list)
                 departure = datetime.combine(sample_date, departure_clock, tzinfo=offset)
-                if departure <= now.astimezone(offset):
-                    raise InputError(
-                        "DEPARTURE_NOT_FUTURE",
-                        "所有 departure_time 都必須晚於目前時間",
-                        "$.start_date",
-                    )
                 for mode in modes:
                     request_id = ".".join(
                         [
@@ -117,13 +168,42 @@ def build_plan(
                             "expected_leg_count": len(points) - 1,
                         }
                     )
+    return samples
 
+
+def _build_schedule(
+    start: date,
+    weeks: int,
+    weekdays: list[int],
+    selected_dates: list[date],
+    utc_offset: str,
+    outbound_time: time,
+    return_time: time,
+    modes: list[str],
+) -> dict[str, object]:
+    return {
+        "start_date": start.isoformat(),
+        "end_date": (start + timedelta(days=weeks * 7 - 1)).isoformat(),
+        "weeks": weeks,
+        "weekdays": weekdays,
+        "dates": [item.isoformat() for item in selected_dates],
+        "utc_offset": utc_offset,
+        "outbound_departure_time": outbound_time.strftime("%H:%M"),
+        "return_departure_time": return_time.strftime("%H:%M"),
+        "travel_modes": modes,
+    }
+
+
+def _build_preview(
+    journeys: list[object],
+    samples: list[dict[str, object]],
+    rate_limit_qpm: int,
+    confirmation_threshold: int,
+) -> dict[str, object]:
     request_count = len(samples)
-    _require_plan_size(request_count)
     enterprise = sum(
         1 for sample in samples if sample["travel_mode"] == "TWO_WHEELER"
     )
-    pro = request_count - enterprise
     journey_previews = []
     for journey in journeys:
         assert isinstance(journey, dict)
@@ -147,53 +227,22 @@ def build_plan(
                 "directions": directions,
             }
         )
-    plan_without_id: dict[str, object] = {
-        "schema_version": "2",
-        "plan_contract_version": "2.0.0",
-        "created_at": now.isoformat(),
-        "input_compatibility": {
-            "config_schema_version": normalized["config_schema_version"],
-            "plan_request_schema_version": normalized[
-                "plan_request_schema_version"
-            ],
-            "adapter": normalized["adapter"],
-        },
-        "dependency": copy.deepcopy(dict(dependency_value)),
-        "schedule": {
-            "start_date": start.isoformat(),
-            "end_date": (start + timedelta(days=weeks * 7 - 1)).isoformat(),
-            "weeks": weeks,
-            "weekdays": weekdays,
-            "dates": [item.isoformat() for item in selected_dates],
-            "utc_offset": normalized["utc_offset"],
-            "outbound_departure_time": outbound_time.strftime("%H:%M"),
-            "return_departure_time": return_time.strftime("%H:%M"),
-            "travel_modes": modes,
-        },
-        "preview": {
-            "journey_count": len(journeys),
-            "request_count": request_count,
-            "planned_leg_count": sum(
-                int(sample["expected_leg_count"]) for sample in samples
-            ),
-            "retry_limit": MAX_RETRIES,
-            "maximum_http_requests": request_count * (MAX_RETRIES + 1),
-            "rate_limit_qpm": rate_limit_qpm,
-            "local_rate_limit_only": True,
-            "confirmation_threshold": confirmation_threshold,
-            "confirmation_required": request_count > confirmation_threshold,
-            "estimated_sku_requests": {
-                "routes_compute_pro": pro,
-                "routes_compute_enterprise": enterprise,
-            },
-            "estimated_duration": _estimated_duration(request_count, rate_limit_qpm),
-            "journeys": journey_previews,
-        },
-        "samples": samples,
-    }
     return {
-        **plan_without_id,
-        "plan_id": _content_id(plan_without_id),
+        "journey_count": len(journeys),
+        "request_count": request_count,
+        "planned_leg_count": sum(int(sample["expected_leg_count"]) for sample in samples),
+        "retry_limit": MAX_RETRIES,
+        "maximum_http_requests": request_count * (MAX_RETRIES + 1),
+        "rate_limit_qpm": rate_limit_qpm,
+        "local_rate_limit_only": True,
+        "confirmation_threshold": confirmation_threshold,
+        "confirmation_required": request_count > confirmation_threshold,
+        "estimated_sku_requests": {
+            "routes_compute_pro": request_count - enterprise,
+            "routes_compute_enterprise": enterprise,
+        },
+        "estimated_duration": _estimated_duration(request_count, rate_limit_qpm),
+        "journeys": journey_previews,
     }
 
 
@@ -211,37 +260,20 @@ def validate_execution_plan(value: object, *, now: datetime) -> dict[str, object
 def _validate_execution_plan_v2(
     plan: Mapping[str, object], *, now: datetime
 ) -> dict[str, object]:
-    _reject_unknown(
-        plan,
-        {
-            "schema_version",
-            "plan_contract_version",
-            "created_at",
-            "input_compatibility",
-            "dependency",
-            "schedule",
-            "preview",
-            "samples",
-            "plan_id",
-        },
-        "$",
-    )
-    _require_fields(
-        plan,
-        {
-            "schema_version",
-            "plan_contract_version",
-            "created_at",
-            "input_compatibility",
-            "dependency",
-            "schedule",
-            "preview",
-            "samples",
-            "plan_id",
-        },
-        "$",
-        "INVALID_PLAN",
-    )
+    """Check the envelope, then rebuild schedule, samples and preview and compare."""
+    fields = {
+        "schema_version",
+        "plan_contract_version",
+        "created_at",
+        "input_compatibility",
+        "dependency",
+        "schedule",
+        "preview",
+        "samples",
+        "plan_id",
+    }
+    _reject_unknown(plan, fields, "$")
+    _require_fields(plan, fields, "$", "INVALID_PLAN")
     if plan["schema_version"] != "2":
         raise InputError("INVALID_PLAN", "schema_version 必須是 2", "$.schema_version")
     if plan["plan_contract_version"] != "2.0.0":
@@ -275,157 +307,137 @@ def _validate_execution_plan_v2(
     samples = plan["samples"]
     if not isinstance(samples, list) or not samples:
         raise InputError("INVALID_PLAN", "samples 必須是非空 array", "$.samples")
-    request_ids: set[str] = set()
-    mode_counts = {"DRIVE": 0, "TWO_WHEELER": 0}
-    journey_definitions: dict[str, dict[str, object]] = {}
-    sample_dates: set[str] = set()
-    planned_leg_count = 0
-    for index, sample_value in enumerate(samples):
-        path = f"$.samples[{index}]"
-        sample = _require_object(sample_value, path)
-        _reject_unknown(
-            sample,
-            {
-                "request_id",
-                "journey_id",
-                "journey_label",
-                "date",
-                "direction",
-                "points",
-                "travel_mode",
-                "departure_time",
-                "expected_leg_count",
-            },
-            path,
+    _require_plan_size(len(samples))
+    journeys = _journeys_from_samples(samples)
+
+    schedule = _require_object(plan["schedule"], "$.schedule")
+    start_text = _nonempty_string(schedule.get("start_date"), "$.schedule.start_date")
+    try:
+        start = date.fromisoformat(start_text)
+    except ValueError as exc:
+        raise InputError(
+            "INVALID_PLAN", "start_date 必須是 YYYY-MM-DD", "$.schedule.start_date"
+        ) from exc
+    weeks = _bounded_int(schedule.get("weeks"), "$.schedule.weeks", 1, 4)
+    weekdays = _weekdays_at_path(schedule.get("weekdays"), "$.schedule.weekdays")
+    utc_offset = _nonempty_string(schedule.get("utc_offset"), "$.schedule.utc_offset")
+    offset = _parse_utc_offset(utc_offset, "$.schedule.utc_offset")
+    outbound_time = _local_time(
+        schedule.get("outbound_departure_time"), "$.schedule.outbound_departure_time"
+    )
+    return_time = _local_time(
+        schedule.get("return_departure_time"), "$.schedule.return_departure_time"
+    )
+    modes = _travel_modes(schedule.get("travel_modes"), "$.schedule.travel_modes")
+    sample_modes = {
+        sample.get("travel_mode") for sample in samples if isinstance(sample, dict)
+    }
+    if set(modes) != sample_modes:
+        raise InputError(
+            "INVALID_PLAN", "travel_modes 與 samples 不一致", "$.schedule.travel_modes"
         )
-        _require_fields(
-            sample,
-            {
-                "request_id",
-                "journey_id",
-                "journey_label",
-                "date",
-                "direction",
-                "points",
-                "travel_mode",
-                "departure_time",
-                "expected_leg_count",
-            },
-            path,
+    selected_dates = _selected_dates(start, weeks, weekdays)
+    _require_same(
+        schedule,
+        _build_schedule(
+            start,
+            weeks,
+            weekdays,
+            selected_dates,
+            utc_offset,
+            outbound_time,
+            return_time,
+            modes,
+        ),
+        "$.schedule",
+    )
+    expected_samples = _expand_samples(
+        journeys, selected_dates, outbound_time, return_time, offset, modes
+    )
+    if len(samples) != len(expected_samples):
+        raise InputError(
+            "INVALID_PLAN", "samples 未完整涵蓋 schedule 與 Journeys", "$.samples"
+        )
+    for index, (actual, expected) in enumerate(zip(samples, expected_samples)):
+        _require_same(
+            _require_object(actual, f"$.samples[{index}]"),
+            expected,
+            f"$.samples[{index}]",
+        )
+
+    preview = _require_object(plan["preview"], "$.preview")
+    if "estimated_duration" not in preview:
+        raise InputError(
             "INVALID_PLAN",
+            "plan 缺少預估執行時間，可能由舊版產生；請重新執行 plan",
+            "$.preview.estimated_duration",
         )
-        request_id = _nonempty_string(sample["request_id"], f"{path}.request_id")
-        if not SAFE_REQUEST_ID.fullmatch(request_id):
-            raise InputError(
-                "INVALID_PLAN", "request_id 必須是安全識別符", f"{path}.request_id"
-            )
-        if request_id in request_ids:
-            raise InputError(
-                "INVALID_PLAN", "request_id 不得重複", f"{path}.request_id"
-            )
-        request_ids.add(request_id)
-        journey_id = _safe_id(sample["journey_id"], f"{path}.journey_id", "INVALID_PLAN")
-        journey_label = _label(
-            sample["journey_label"], f"{path}.journey_label", "INVALID_PLAN"
-        )
-        direction = sample["direction"]
-        if direction not in {"outbound", "return"}:
-            raise InputError(
-                "INVALID_PLAN",
-                "direction 必須是 outbound 或 return",
-                f"{path}.direction",
-            )
-        points = _validate_resolved_points(sample["points"], f"{path}.points")
-        expected_leg_count = sample["expected_leg_count"]
-        if expected_leg_count != len(points) - 1:
-            raise InputError(
-                "INVALID_PLAN",
-                "expected_leg_count 必須等於 points 數量減一",
-                f"{path}.expected_leg_count",
-            )
-        planned_leg_count += int(expected_leg_count)
-        mode = sample["travel_mode"]
-        if mode not in mode_counts:
-            raise InputError(
-                "INVALID_PLAN",
-                "travel_mode 必須是 DRIVE 或 TWO_WHEELER",
-                f"{path}.travel_mode",
-            )
-        mode_counts[str(mode)] += 1
-        sample_date = _nonempty_string(sample["date"], f"{path}.date")
-        try:
-            parsed_sample_date = date.fromisoformat(sample_date)
-        except ValueError as exc:
-            raise InputError(
-                "INVALID_PLAN", "date 必須是 YYYY-MM-DD", f"{path}.date"
-            ) from exc
-        sample_dates.add(sample_date)
-        departure_text = _nonempty_string(
-            sample["departure_time"], f"{path}.departure_time"
-        )
-        try:
-            departure = datetime.fromisoformat(departure_text)
-        except ValueError as exc:
-            raise InputError(
-                "INVALID_PLAN",
-                "departure_time 必須是 ISO 8601 date-time",
-                f"{path}.departure_time",
-            ) from exc
-        if departure.tzinfo is None or departure.utcoffset() is None:
-            raise InputError(
-                "INVALID_PLAN",
-                "departure_time 必須包含 UTC offset",
-                f"{path}.departure_time",
-            )
+    rate_limit_qpm = _bounded_int(
+        preview.get("rate_limit_qpm"), "$.preview.rate_limit_qpm", 1, 3000
+    )
+    threshold = _confirmation_threshold(
+        preview.get("confirmation_threshold"), "$.preview.confirmation_threshold"
+    )
+    _require_same(
+        preview,
+        _build_preview(journeys, expected_samples, rate_limit_qpm, threshold),
+        "$.preview",
+    )
+
+    for index, sample in enumerate(expected_samples):
+        departure = datetime.fromisoformat(str(sample["departure_time"]))
         if departure <= now.astimezone(departure.tzinfo):
             raise InputError(
                 "PLAN_EXPIRED",
                 "plan 含有已到期的 departure_time；請重新執行 plan",
-                f"{path}.departure_time",
+                f"$.samples[{index}].departure_time",
             )
-        if departure.date() != parsed_sample_date:
-            raise InputError(
-                "INVALID_PLAN",
-                "date 必須與 departure_time 的本地日期一致",
-                f"{path}.date",
-            )
-        definition = journey_definitions.setdefault(
-            journey_id,
-            {"label": journey_label, "directions": {}},
-        )
-        if definition["label"] != journey_label:
-            raise InputError(
-                "INVALID_PLAN",
-                "同一 journey_id 的 label 必須一致",
-                f"{path}.journey_label",
-            )
-        directions = definition["directions"]
-        assert isinstance(directions, dict)
-        point_labels = [point["label"] for point in points]
-        if direction in directions and directions[direction] != point_labels:
-            raise InputError(
-                "INVALID_PLAN",
-                "同一 Journey direction 的 Points 必須一致",
-                f"{path}.points",
-            )
-        directions[direction] = point_labels
-
-    preview = _require_object(plan["preview"], "$.preview")
-    _validate_v2_preview(
-        preview,
-        samples=samples,
-        planned_leg_count=planned_leg_count,
-        mode_counts=mode_counts,
-        journey_definitions=journey_definitions,
-    )
-    _validate_v2_schedule(
-        plan["schedule"],
-        sample_dates=sample_dates,
-        mode_counts=mode_counts,
-        samples=samples,
-        journey_ids=set(journey_definitions),
-    )
     return dict(plan)
+
+
+def _journeys_from_samples(samples: list[object]) -> list[dict[str, object]]:
+    """Recover Journeys (in plan order) and their resolved Points from samples."""
+    journeys: dict[str, dict[str, object]] = {}
+    for index, value in enumerate(samples):
+        path = f"$.samples[{index}]"
+        sample = _require_object(value, path)
+        journey_id = _safe_id(sample.get("journey_id"), f"{path}.journey_id", "INVALID_PLAN")
+        label = _label(sample.get("journey_label"), f"{path}.journey_label", "INVALID_PLAN")
+        direction = sample.get("direction")
+        if direction not in {"outbound", "return"}:
+            raise InputError(
+                "INVALID_PLAN", "direction 必須是 outbound 或 return", f"{path}.direction"
+            )
+        journey = journeys.setdefault(
+            journey_id, {"id": journey_id, "label": label, "outbound": None, "return": None}
+        )
+        if journey[direction] is None:
+            journey[direction] = _validate_resolved_points(
+                sample.get("points"), f"{path}.points"
+            )
+    for journey in journeys.values():
+        if journey["outbound"] is None or journey["return"] is None:
+            raise InputError(
+                "INVALID_PLAN",
+                "每個 Journey 必須同時包含 outbound 與 return",
+                "$.samples",
+            )
+    return list(journeys.values())
+
+
+def _require_same(
+    actual: Mapping[str, object], expected: Mapping[str, object], path: str
+) -> None:
+    """Raise INVALID_PLAN at the first key whose value differs from the rebuild."""
+    for key in sorted(set(actual) | set(expected)):
+        if key not in expected:
+            raise InputError("INVALID_PLAN", "包含未知欄位", f"{path}.{key}")
+        if key not in actual:
+            raise InputError("INVALID_PLAN", "缺少必要欄位", f"{path}.{key}")
+        if actual[key] != expected[key] or type(actual[key]) is not type(expected[key]):
+            raise InputError(
+                "INVALID_PLAN", f"{key} 與 plan 的其他內容不一致", f"{path}.{key}"
+            )
 
 
 def _validate_input_compatibility(value: object) -> None:
@@ -485,231 +497,6 @@ def _validate_resolved_points(value: object, path: str) -> list[dict[str, object
             }
         )
     return points
-
-
-def _validate_v2_preview(
-    preview: Mapping[str, object],
-    *,
-    samples: list[object],
-    planned_leg_count: int,
-    mode_counts: Mapping[str, int],
-    journey_definitions: Mapping[str, dict[str, object]],
-) -> None:
-    allowed = {
-        "journey_count",
-        "request_count",
-        "planned_leg_count",
-        "retry_limit",
-        "maximum_http_requests",
-        "rate_limit_qpm",
-        "local_rate_limit_only",
-        "confirmation_threshold",
-        "confirmation_required",
-        "estimated_sku_requests",
-        "estimated_duration",
-        "journeys",
-    }
-    _reject_unknown(preview, allowed, "$.preview")
-    if "estimated_duration" not in preview:
-        raise InputError(
-            "INVALID_PLAN",
-            "plan 缺少預估執行時間，可能由舊版產生；請重新執行 plan",
-            "$.preview.estimated_duration",
-        )
-    _require_fields(preview, allowed, "$.preview", "INVALID_PLAN")
-    request_count = len(samples)
-    _require_plan_size(request_count)
-    checks = {
-        "journey_count": len(journey_definitions),
-        "request_count": request_count,
-        "planned_leg_count": planned_leg_count,
-        "retry_limit": MAX_RETRIES,
-        "maximum_http_requests": request_count * (MAX_RETRIES + 1),
-        "local_rate_limit_only": True,
-    }
-    for key, expected in checks.items():
-        if preview[key] != expected:
-            raise InputError(
-                "INVALID_PLAN", f"{key} 與 samples 不一致", f"$.preview.{key}"
-            )
-    rate_limit_qpm = _bounded_int(
-        preview["rate_limit_qpm"], "$.preview.rate_limit_qpm", 1, 3000
-    )
-    if preview["estimated_duration"] != _estimated_duration(request_count, rate_limit_qpm):
-        raise InputError(
-            "INVALID_PLAN",
-            "estimated_duration 與 request_count、rate_limit_qpm 不一致",
-            "$.preview.estimated_duration",
-        )
-    threshold = _confirmation_threshold(
-        preview["confirmation_threshold"], "$.preview.confirmation_threshold"
-    )
-    if preview["confirmation_required"] is not (request_count > threshold):
-        raise InputError(
-            "INVALID_PLAN",
-            "confirmation_required 與 request_count 不一致",
-            "$.preview.confirmation_required",
-        )
-    expected_sku = {
-        "routes_compute_pro": mode_counts["DRIVE"],
-        "routes_compute_enterprise": mode_counts["TWO_WHEELER"],
-    }
-    if preview["estimated_sku_requests"] != expected_sku:
-        raise InputError(
-            "INVALID_PLAN",
-            "estimated_sku_requests 與 samples 不一致",
-            "$.preview.estimated_sku_requests",
-        )
-    expected_journeys = []
-    for journey_id, definition in journey_definitions.items():
-        directions = definition["directions"]
-        assert isinstance(directions, dict)
-        if set(directions) != {"outbound", "return"}:
-            raise InputError(
-                "INVALID_PLAN",
-                "每個 Journey 必須同時包含 outbound 與 return",
-                "$.samples",
-            )
-        expected_directions = []
-        for direction in ("outbound", "return"):
-            labels = directions[direction]
-            assert isinstance(labels, list)
-            expected_directions.append(
-                {
-                    "direction": direction,
-                    "point_labels": labels,
-                    "point_count": len(labels),
-                    "intermediate_count": len(labels) - 2,
-                    "leg_count": len(labels) - 1,
-                }
-            )
-        expected_journeys.append(
-            {
-                "journey_id": journey_id,
-                "journey_label": definition["label"],
-                "directions": expected_directions,
-            }
-        )
-    if preview["journeys"] != expected_journeys:
-        raise InputError(
-            "INVALID_PLAN", "journeys preview 與 samples 不一致", "$.preview.journeys"
-        )
-
-
-def _validate_v2_schedule(
-    value: object,
-    *,
-    sample_dates: set[str],
-    mode_counts: Mapping[str, int],
-    samples: list[object],
-    journey_ids: set[str],
-) -> None:
-    schedule = _require_object(value, "$.schedule")
-    allowed = {
-        "start_date",
-        "end_date",
-        "weeks",
-        "weekdays",
-        "dates",
-        "utc_offset",
-        "outbound_departure_time",
-        "return_departure_time",
-        "travel_modes",
-    }
-    _reject_unknown(schedule, allowed, "$.schedule")
-    _require_fields(schedule, allowed, "$.schedule", "INVALID_PLAN")
-    weeks = _bounded_int(schedule["weeks"], "$.schedule.weeks", 1, 4)
-    weekdays = _weekdays_at_path(schedule["weekdays"], "$.schedule.weekdays")
-    offset = _parse_utc_offset(schedule["utc_offset"], "$.schedule.utc_offset")
-    outbound_time = _local_time(
-        schedule["outbound_departure_time"],
-        "$.schedule.outbound_departure_time",
-    )
-    return_time = _local_time(
-        schedule["return_departure_time"], "$.schedule.return_departure_time"
-    )
-    modes = _travel_modes(schedule["travel_modes"], "$.schedule.travel_modes")
-    actual_modes = {mode for mode, count in mode_counts.items() if count}
-    if set(modes) != actual_modes:
-        raise InputError(
-            "INVALID_PLAN",
-            "travel_modes 與 samples 不一致",
-            "$.schedule.travel_modes",
-        )
-    dates_value = schedule["dates"]
-    if (
-        not isinstance(dates_value, list)
-        or any(not isinstance(item, str) for item in dates_value)
-        or dates_value != sorted(sample_dates)
-    ):
-        raise InputError("INVALID_PLAN", "dates 與 samples 不一致", "$.schedule.dates")
-    try:
-        schedule_start = date.fromisoformat(
-            _nonempty_string(schedule["start_date"], "$.schedule.start_date")
-        )
-        schedule_end = date.fromisoformat(
-            _nonempty_string(schedule["end_date"], "$.schedule.end_date")
-        )
-    except ValueError as exc:
-        raise InputError(
-            "INVALID_PLAN", "start_date 與 end_date 必須是 YYYY-MM-DD", "$.schedule"
-        ) from exc
-    if schedule_end != schedule_start + timedelta(days=weeks * 7 - 1):
-        raise InputError(
-            "INVALID_PLAN", "end_date 與 weeks 不一致", "$.schedule.end_date"
-        )
-    if any(
-        not schedule_start <= date.fromisoformat(item) <= schedule_end
-        for item in dates_value
-    ):
-        raise InputError("INVALID_PLAN", "dates 超出 schedule 範圍", "$.schedule.dates")
-    parsed_dates = {date.fromisoformat(item) for item in dates_value}
-    if any(item.isoweekday() not in weekdays for item in parsed_dates):
-        raise InputError(
-            "INVALID_PLAN", "dates 與 weekdays 不一致", "$.schedule.dates"
-        )
-
-    actual_combinations: set[tuple[str, str, str, str]] = set()
-    expected_offset = offset.utcoffset(None)
-    for index, sample_value in enumerate(samples):
-        sample = _require_object(sample_value, f"$.samples[{index}]")
-        direction = str(sample["direction"])
-        departure = datetime.fromisoformat(str(sample["departure_time"]))
-        expected_time = outbound_time if direction == "outbound" else return_time
-        if departure.utcoffset() != expected_offset or departure.time().replace(
-            tzinfo=None
-        ) != expected_time:
-            raise InputError(
-                "INVALID_PLAN",
-                "departure_time 與 schedule 不一致",
-                f"$.samples[{index}].departure_time",
-            )
-        combination = (
-            str(sample["date"]),
-            str(sample["journey_id"]),
-            direction,
-            str(sample["travel_mode"]),
-        )
-        if combination in actual_combinations:
-            raise InputError(
-                "INVALID_PLAN",
-                "Journey/date/direction/mode 組合不得重複",
-                f"$.samples[{index}]",
-            )
-        actual_combinations.add(combination)
-    expected_combinations = {
-        (sample_date, journey_id, direction, mode)
-        for sample_date in dates_value
-        for journey_id in journey_ids
-        for direction in ("outbound", "return")
-        for mode in modes
-    }
-    if actual_combinations != expected_combinations:
-        raise InputError(
-            "INVALID_PLAN",
-            "samples 未完整涵蓋 schedule 與 Journeys",
-            "$.samples",
-        )
 
 
 def _plan_start_date(value: object, today: date) -> date:

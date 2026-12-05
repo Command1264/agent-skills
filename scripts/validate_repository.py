@@ -68,12 +68,12 @@ SCHEMA_EXAMPLE_PAIRS: tuple[SchemaExamplePair, ...] = (
         "skills/commute-analyzer/examples/plan-request.json",
     ),
     (
-        "skills/commute-analyzer/schemas/plan-v1.schema.json",
-        "skills/commute-analyzer/examples/plan.json",
+        "tests/fixtures/commute-analyzer/legacy/plan-v1.schema.json",
+        "tests/fixtures/commute-analyzer/legacy/plan-v1.json",
     ),
     (
-        "skills/commute-analyzer/schemas/result-v1.schema.json",
-        "skills/commute-analyzer/examples/result.json",
+        "tests/fixtures/commute-analyzer/legacy/result-v1.schema.json",
+        "tests/fixtures/commute-analyzer/legacy/result-v1.json",
     ),
     (
         "skills/commute-analyzer/schemas/config-v2.schema.json",

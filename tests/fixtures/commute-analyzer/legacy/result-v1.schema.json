@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/Command1264/agent-skills/skills/commute-analyzer/schemas/result-v1.schema.json",
+  "$id": "https://github.com/Command1264/agent-skills/tests/fixtures/commute-analyzer/legacy/result-v1.schema.json",
   "title": "Commute Analyzer result v1",
   "type": "object",
   "additionalProperties": false,

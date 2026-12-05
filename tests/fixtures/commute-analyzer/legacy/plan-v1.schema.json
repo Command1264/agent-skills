@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/Command1264/agent-skills/skills/commute-analyzer/schemas/plan-v1.schema.json",
+  "$id": "https://github.com/Command1264/agent-skills/tests/fixtures/commute-analyzer/legacy/plan-v1.schema.json",
   "title": "Commute Analyzer immutable plan v1",
   "type": "object",
   "additionalProperties": false,
@@ -78,8 +78,8 @@
           "direction": {"enum": ["outbound", "return"]},
           "origin_label": {"type": "string", "minLength": 1},
           "destination_label": {"type": "string", "minLength": 1},
-          "origin": {"$ref": "config-v1.schema.json#/$defs/location"},
-          "destination": {"$ref": "config-v1.schema.json#/$defs/location"},
+          "origin": {"$ref": "../../../../skills/commute-analyzer/schemas/config-v1.schema.json#/$defs/location"},
+          "destination": {"$ref": "../../../../skills/commute-analyzer/schemas/config-v1.schema.json#/$defs/location"},
           "travel_mode": {"enum": ["DRIVE", "TWO_WHEELER"]},
           "departure_time": {"type": "string", "format": "date-time"}
         }

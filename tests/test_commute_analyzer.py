@@ -716,7 +716,7 @@ class PlanTests(unittest.TestCase):
 
     def test_v1_plan_is_rejected_and_must_be_regenerated(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        legacy_plan = json.loads((examples / "plan.json").read_text(encoding="utf-8"))
+        legacy_plan = json.loads((ROOT / "tests" / "fixtures" / "commute-analyzer" / "legacy" / "plan-v1.json").read_text(encoding="utf-8"))
 
         with self.assertRaises(commute_analyzer.InputError) as context:
             commute_analyzer.validate_execution_plan(
@@ -1106,7 +1106,7 @@ class RunTests(unittest.TestCase):
 
     def test_legacy_plan_stops_before_dependency_or_private_output(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        legacy_plan = (examples / "plan.json").read_text(encoding="utf-8")
+        legacy_plan = (ROOT / "tests" / "fixtures" / "commute-analyzer" / "legacy" / "plan-v1.json").read_text(encoding="utf-8")
         calls: list[str] = []
 
         def dependency_runner(
@@ -2289,6 +2289,51 @@ class DependencyContractTests(unittest.TestCase):
         self.assertEqual(required["max_retries"], 2)
         self.assertEqual(required["unconfirmed_request_limit"], 20)
         self.assertNotIn("cli_contract_version", required)
+
+
+class PlanRebuildTests(unittest.TestCase):
+    """run rebuilds schedule, samples and preview from the plan and compares (#58)."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    def rejected_path(self, tamper) -> str:
+        # A JSON round trip matches what run reads from disk (no shared lists).
+        plan = json.loads(
+            json.dumps(
+                commute_analyzer.build_plan(
+                    {"schema_version": "1"}, private_config(), dependency(), now=self.NOW
+                )
+            )
+        )
+        tamper(plan)
+        content = {key: value for key, value in plan.items() if key != "plan_id"}
+        plan["plan_id"] = commute_analyzer._content_id(content)
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        return caught.exception.path
+
+    def test_unknown_sample_field_is_rejected(self) -> None:
+        path = self.rejected_path(lambda plan: plan["samples"][3].update(extra=1))
+
+        self.assertEqual(path, "$.samples[3].extra")
+
+    def test_points_that_differ_within_one_journey_direction_are_rejected(self) -> None:
+        def tamper(plan: dict[str, object]) -> None:
+            plan["samples"][4]["points"][0]["label"] = "另一個起點"
+
+        self.assertEqual(self.rejected_path(tamper), "$.samples[4].points")
+
+    def test_unknown_schedule_field_is_rejected(self) -> None:
+        path = self.rejected_path(lambda plan: plan["schedule"].update(extra=1))
+
+        self.assertEqual(path, "$.schedule.extra")
+
+    def test_wrong_request_id_is_rejected(self) -> None:
+        def tamper(plan: dict[str, object]) -> None:
+            plan["samples"][0]["request_id"] = "other-id"
+
+        self.assertEqual(self.rejected_path(tamper), "$.samples[0].request_id")
 
 
 class PrivatePathTests(unittest.TestCase):
