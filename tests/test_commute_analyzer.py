@@ -980,6 +980,11 @@ class PlanTests(unittest.TestCase):
         plan["preview"]["maximum_http_requests"] -= 3
         plan["preview"]["estimated_sku_requests"]["routes_compute_pro"] -= 1
         plan["preview"]["planned_leg_count"] -= 1
+        plan["preview"]["estimated_duration"] = {
+            "minimum_seconds": 19,
+            "maximum_seconds": 19 + 19 * 90,
+            "background_recommended": False,
+        }
         content = {key: value for key, value in plan.items() if key != "plan_id"}
         plan["plan_id"] = commute_analyzer._content_id(content)
 
@@ -2140,6 +2145,73 @@ class PaidRequestLimitTests(unittest.TestCase):
         assert isinstance(query, dict)
         self.assertEqual(len(query["requests"]), 20)
         self.assertNotIn("confirmed_request_count", query)
+
+
+class EstimatedDurationTests(unittest.TestCase):
+    """The plan preview tells the Agent how long run may take before it starts."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    def plan(self, company_count: int = 1, rate_limit_qpm: int = 60) -> dict[str, object]:
+        return commute_analyzer.build_plan(
+            {"schema_version": "1", "rate_limit_qpm": rate_limit_qpm},
+            PaidRequestLimitTests.config_with_companies(company_count),
+            dependency(),
+            now=self.NOW,
+        )
+
+    def test_short_run_estimate_does_not_recommend_background(self) -> None:
+        estimate = self.plan()["preview"]["estimated_duration"]
+
+        self.assertEqual(
+            estimate,
+            {
+                "minimum_seconds": 20,
+                "maximum_seconds": 20 + 20 * 90,
+                "background_recommended": False,
+            },
+        )
+
+    def test_minimum_rounds_up_and_long_run_recommends_background(self) -> None:
+        estimate = self.plan(rate_limit_qpm=7)["preview"]["estimated_duration"]
+
+        self.assertEqual(estimate["minimum_seconds"], 172)
+        self.assertEqual(estimate["maximum_seconds"], 172 + 20 * 90)
+        self.assertIs(estimate["background_recommended"], True)
+
+    def test_background_threshold_is_sixty_seconds_minimum(self) -> None:
+        at_threshold = self.plan(rate_limit_qpm=20)["preview"]["estimated_duration"]
+        above_threshold = self.plan(company_count=4)["preview"]["estimated_duration"]
+
+        self.assertEqual(at_threshold["minimum_seconds"], 60)
+        self.assertIs(at_threshold["background_recommended"], False)
+        self.assertEqual(above_threshold["minimum_seconds"], 80)
+        self.assertIs(above_threshold["background_recommended"], True)
+
+    def test_rehashed_plan_with_wrong_estimate_is_rejected(self) -> None:
+        plan = self.plan()
+        plan["preview"]["estimated_duration"]["minimum_seconds"] = 1
+        content = {key: value for key, value in plan.items() if key != "plan_id"}
+        plan["plan_id"] = commute_analyzer._content_id(content)
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        self.assertEqual(caught.exception.path, "$.preview.estimated_duration")
+
+    def test_plan_without_estimate_asks_for_regeneration(self) -> None:
+        plan = self.plan()
+        del plan["preview"]["estimated_duration"]
+        content = {key: value for key, value in plan.items() if key != "plan_id"}
+        plan["plan_id"] = commute_analyzer._content_id(content)
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        self.assertEqual(caught.exception.path, "$.preview.estimated_duration")
+        self.assertIn("重新執行 plan", caught.exception.message)
 
 
 class PrivatePathTests(unittest.TestCase):

@@ -8,6 +8,8 @@
 
 - plan 最多 1000 筆 request，超過時 `plan` 與 `run` 回 `PLAN_TOO_LARGE`（#55）。
 - `capabilities` 新增 `maximum_confirmation_threshold`（20）與 `maximum_plan_requests`（1000）。
+- plan 的 preview 新增 `estimated_duration`：最短與最長預估執行時間，以及是否建議背景執行。SKILL.md
+  規定最短超過 60 秒時改用背景執行，避免工具逾時中斷 `run` 後 google-routes 子程序仍在計費（#62）。
 
 ### Changed
 
@@ -16,6 +18,7 @@
 - 需要 google-routes 2.2.0 以上；request 超過 20 筆時，`run` 在確認 `plan_id` 後自動帶入
   `confirmed_request_count`（#55）。
 - SKILL.md 寫明 `--confirm-plan-id` 不代表使用者同意，使用者說「直接跑」時仍需先顯示筆數。
+- 沒有 `estimated_duration` 的舊 plan 需重新執行 `plan`（#62）。
 
 ## [2.1.0] - 2026-12-06
 

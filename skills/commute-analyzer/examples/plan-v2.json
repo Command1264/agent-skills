@@ -46,6 +46,11 @@
       "routes_compute_pro": 0,
       "routes_compute_enterprise": 4
     },
+    "estimated_duration": {
+      "minimum_seconds": 4,
+      "maximum_seconds": 364,
+      "background_recommended": false
+    },
     "journeys": [
       {
         "journey_id": "home-to-candidate",
@@ -148,5 +153,5 @@
       "expected_leg_count": 1
     }
   ],
-  "plan_id": "sha256:afd0a66ac225cece00efa3eac1f1bfa34a7a20ed2f95fab860b90337a211fe05"
+  "plan_id": "sha256:5799d82bad805211634ae6b0e6c762d1f4221b654e9618e07dbfc751db19f3ca"
 }

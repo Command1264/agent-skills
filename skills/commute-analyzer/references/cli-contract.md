@@ -36,6 +36,15 @@ plan v2；`reverse_outbound` 已展開為完整 Points。`plan_id` 是排除該�
 Preview 分開顯示 Journey 數、Compute Routes request 數、route leg 數、最大 HTTP request、推定 SKU、
 labels 與本機 QPM；不顯示 address 或 Place ID。本機 QPM 不是 Google Cloud quota 或帳單保證。
 
+`preview.estimated_duration` 是 `run` 的預估執行時間（秒）：
+
+- `minimum_seconds`：`ceil(request_count × 60 / rate_limit_qpm)`，只計本機節流。
+- `maximum_seconds`：最短時間加上每筆 90 秒，對應 google-routes 遇到沒有 `Retry-After` 的 `429` 時
+  等待 30 秒與 60 秒。不含 HTTP timeout 與網路延遲。
+- `background_recommended`：`minimum_seconds` 超過 60 時為 `true`。
+
+`run` 會重算並比對這三個值；缺少此欄位的舊 plan 以 `INVALID_PLAN` 拒絕，需要重新執行 `plan`。
+
 ## `run [--confirm-plan-id ID] [--output-dir PATH]`
 
 stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency discovery、credential、API request 與

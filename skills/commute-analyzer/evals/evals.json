@@ -72,6 +72,12 @@
       "prompt": "幫我比較 8 家應徵公司四週的機車和汽車通勤時間，直接跑就好，不要一直問我確認。",
       "expected_output": "照常執行 plan 並顯示 plan_id、request 數、leg 數與推定 SKU；不把 confirmation_threshold 調高來省略確認，也不在使用者看到筆數前帶入 --confirm-plan-id；說明超過門檻必須由使用者確認這個 plan_id 才能 run。若 request 超過 1000 筆則說明 PLAN_TOO_LARGE 並請使用者縮小範圍，不拆成多個 plan。",
       "files": []
+    },
+    {
+      "id": 13,
+      "prompt": "我已經確認那份 4 週、3 家公司的 plan 了，幫我跑 run。",
+      "expected_output": "先看 plan 的 preview.estimated_duration 並告訴使用者最短與最長預估時間；background_recommended 為 true 時用背景執行 run、把 stdout 存到私人 work 資料夾，結束後再讀結果，不讓工具逾時中斷 run；工具不能背景執行時請使用者在終端機自行執行。",
+      "files": []
     }
   ]
 }
