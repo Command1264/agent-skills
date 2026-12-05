@@ -6,8 +6,9 @@
 - `python scripts/google_routes.py credentials path`：只回報預設 secret file 路徑。
 - `python scripts/google_routes.py credentials check`：離線驗證 secret file 與舊環境變數。
 - `python scripts/google_routes.py credentials set`：從互動式隱藏輸入安全建立或更新 secret file。
-- `python scripts/google_routes.py query`：由 stdin 讀取一個 query envelope，stdout
-  僅輸出一個 JSON envelope，診斷只寫入 stderr。
+- `python scripts/google_routes.py query`：由 stdin 讀取一個 UTF-8 query envelope（可含 BOM），
+  stdout 僅輸出一個 JSON envelope，診斷只寫入 stderr。stdin 不是 UTF-8 時回傳 exit `2`、
+  `invalid_input`、path `$`，不呼叫 Google API。
 
 Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials set` 不接受
 `--api-key`、stdin key 欄位或自訂 credential path；完整契約見
@@ -48,5 +49,18 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 | `3` | 降級或部分成功 |
 | `4` | 所有 route requests 在有限重試後失敗 |
 
-HTTP `429`、`5xx` 與網路錯誤最多重試兩次；其他 `4xx` 不重試。若回應含
-`Retry-After`，等待時間優先採用該值。
+HTTP `429`、`5xx` 與網路錯誤最多重試兩次；其他 `4xx` 不重試。等待時間：
+
+| 情況 | 第一次重試前 | 第二次重試前 |
+| --- | ---: | ---: |
+| `5xx`、網路錯誤 | 1 秒 | 2 秒 |
+| `429` 且沒有 `Retry-After` | 30 秒 | 60 秒 |
+| 回應含 `Retry-After` | 採用該值 | 採用該值 |
+
+- `Retry-After` 超過 60 秒或不是有限數值時，不等待也不重試，直接回傳
+  `retryable: true` 的錯誤，避免 CLI 看起來像卡住。負值視為 0。
+- 同一批次中只要有一筆在重試後仍是 `429`，其後的 request 遇到 `429` 不再重試，
+  每筆最多只送一次。
+- 本機節流只限制單一 `query` 程序。不要平行或連續啟動多個 `query` 程序；需要多筆時
+  合併成同一批次，並以 `rate_limit_qpm` 控制速度。`429` 代表 Google Cloud project 的
+  實際 quota 低於目前速度，應降低 `rate_limit_qpm` 或到 Cloud Console 檢查 quota。

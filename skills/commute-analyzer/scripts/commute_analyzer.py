@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Callable, Mapping, TextIO
 
 
-SKILL_VERSION = "2.0.0"
+SKILL_VERSION = "2.0.1"
 CLI_CONTRACT_VERSION = "2.0.0"
 INSTALL_COMMAND = "npx skills add Command1264/agent-skills"
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -2408,7 +2408,8 @@ def _run_google_routes(
 ) -> tuple[int, str, str]:
     process = subprocess.run(
         [sys.executable, str(skill_path / "scripts" / "google_routes.py"), command],
-        input="" if payload is None else json.dumps(payload, ensure_ascii=False),
+        # ASCII escapes survive a child that decodes stdin with the ANSI code page.
+        input="" if payload is None else json.dumps(payload, ensure_ascii=True),
         text=True,
         encoding="utf-8",
         capture_output=True,

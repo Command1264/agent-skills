@@ -2,6 +2,17 @@
 
 所有值得注意的變更都記錄在此。版本遵循 Semantic Versioning。
 
+## [2.0.1] - 2026-12-06
+
+### Fixed
+
+- 傳給 google-routes 子程序的 JSON 改用 ASCII escape。原本以 UTF-8 原文傳遞，和 CLI 契約
+  不一致；google-routes 用 ANSI code page 解碼 stdin 時，中文地址會變成亂碼後照常計費（#53）。
+
+### Changed
+
+- SKILL.md 的 PowerShell 範例改為先設定 `$OutputEncoding` 並以 UTF-8 讀檔。
+
 ## [2.0.0] - 2026-09-14
 
 ### Added

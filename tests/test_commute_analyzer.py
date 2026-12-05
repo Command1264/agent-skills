@@ -24,6 +24,30 @@ SPEC.loader.exec_module(commute_analyzer)
 
 
 class CliEncodingTests(unittest.TestCase):
+    def test_dependency_receives_non_ascii_text_intact_under_cp950_stdin(self) -> None:
+        # Issue #53: the child google-routes may decode stdin with the ANSI code page.
+        with tempfile.TemporaryDirectory() as directory:
+            skill = Path(directory)
+            (skill / "scripts").mkdir()
+            (skill / "scripts" / "google_routes.py").write_text(
+                "import json, sys\n"
+                "value = json.load(sys.stdin)\n"
+                "sys.stdout.reconfigure(encoding='utf-8')\n"
+                "json.dump(value, sys.stdout, ensure_ascii=True)\n",
+                encoding="utf-8",
+            )
+            payload = {"address": "台北市信義區市府路 1 號"}
+
+            exit_code, stdout, stderr = commute_analyzer._run_google_routes(
+                skill,
+                "query",
+                payload,
+                {**os.environ, "PYTHONIOENCODING": "cp950"},
+            )
+
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertEqual(json.loads(stdout), payload)
+
     def test_plan_cli_forces_utf8_when_parent_pipe_encoding_is_cp950(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
         completed = subprocess.run(
@@ -196,7 +220,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.0.0",
+                "skill_version": "2.0.1",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],

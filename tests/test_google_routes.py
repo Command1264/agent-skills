@@ -145,7 +145,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(stderr.getvalue(), "")
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result["skill_version"], "2.1.0")
+        self.assertEqual(result["skill_version"], "2.1.1")
         self.assertEqual(result["cli_contract_version"], "2.0.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["travel_modes"], ["DRIVE", "TWO_WHEELER"])
@@ -155,7 +155,7 @@ class ContractTests(unittest.TestCase):
     def test_capabilities_advertise_fixed_order_itinerary_contract(self) -> None:
         result = google_routes.capabilities()
 
-        self.assertEqual(result["skill_version"], "2.1.0")
+        self.assertEqual(result["skill_version"], "2.1.1")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["output_profiles"], ["summary", "itinerary_summary"])
         self.assertEqual(
@@ -461,6 +461,185 @@ class RetryAndBatchTests(unittest.TestCase):
         self.assertEqual(exit_code, 4)
         self.assertEqual(len(transport.calls), 1)
         self.assertEqual(output["results"][0]["attempts"], 1)
+
+
+class RateLimitBackoffTests(unittest.TestCase):
+    """Issue #54: Google quota is counted per minute, so second-scale retries keep hitting 429."""
+
+    def _run(self, outcomes: list[object], *requests: dict[str, object]):
+        clock = StepClock()
+        transport = FakeTransport(outcomes)
+        output, exit_code = google_routes.execute_batch(
+            batch(*requests) if requests else batch(),
+            api_key="test-key-not-a-real-secret",
+            transport=transport,
+            sleep=clock.sleep,
+            monotonic=clock.monotonic,
+        )
+        return output, exit_code, transport, clock
+
+    def test_429_without_retry_after_waits_for_the_quota_window(self) -> None:
+        output, exit_code, transport, clock = self._run(
+            [
+                google_routes.HttpResponse(429, {"error": {}}, {}),
+                google_routes.HttpResponse(429, {"error": {}}, {}),
+                google_routes.HttpResponse(200, provider_success(), {}),
+            ]
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(transport.calls), 3)
+        self.assertEqual(clock.sleeps, [30.0, 60.0])
+
+    def test_5xx_keeps_short_backoff(self) -> None:
+        _, _, transport, clock = self._run(
+            [google_routes.HttpResponse(503, {}, {}) for _ in range(3)]
+        )
+
+        self.assertEqual(len(transport.calls), 3)
+        self.assertEqual(clock.sleeps, [1.0, 2.0])
+
+    def test_retry_after_above_cap_is_not_slept_or_retried(self) -> None:
+        for value in ("3600", "inf", "nan", "1e400"):
+            with self.subTest(retry_after=value):
+                output, exit_code, transport, clock = self._run(
+                    [google_routes.HttpResponse(429, {"error": {}}, {"Retry-After": value})]
+                )
+
+                self.assertEqual(exit_code, 4)
+                self.assertEqual(len(transport.calls), 1)
+                self.assertEqual(clock.sleeps, [])
+                error = output["results"][0]["error"]
+                self.assertEqual(error["http_status"], 429)
+                self.assertTrue(error["retryable"])
+
+    def test_retry_after_http_date_is_capped_too(self) -> None:
+        from email.utils import format_datetime
+
+        later = format_datetime(datetime.now(timezone.utc) + timedelta(hours=2), usegmt=True)
+        _, _, transport, clock = self._run(
+            [google_routes.HttpResponse(429, {"error": {}}, {"Retry-After": later})]
+        )
+
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(clock.sleeps, [])
+
+    def test_negative_retry_after_retries_without_waiting(self) -> None:
+        _, exit_code, transport, clock = self._run(
+            [
+                google_routes.HttpResponse(429, {"error": {}}, {"Retry-After": "-5"}),
+                google_routes.HttpResponse(200, provider_success(), {}),
+            ]
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(transport.calls), 2)
+        # The retry itself waits 0 s; the 60 QPM limiter then spaces the second call.
+        self.assertEqual(clock.sleeps, [0.0, 1.0])
+
+    def test_after_one_request_exhausts_429_retries_later_requests_do_not_retry_429(self) -> None:
+        output, exit_code, transport, clock = self._run(
+            [
+                google_routes.HttpResponse(429, {"error": {}}, {}),
+                google_routes.HttpResponse(429, {"error": {}}, {}),
+                google_routes.HttpResponse(429, {"error": {}}, {}),
+                google_routes.HttpResponse(429, {"error": {}}, {}),
+                google_routes.HttpResponse(200, provider_success(), {}),
+            ],
+            route_request("first"),
+            route_request("second"),
+            route_request("third"),
+        )
+
+        self.assertEqual(exit_code, 3)
+        self.assertEqual(len(transport.calls), 5)
+        self.assertEqual(
+            [item["attempts"] for item in output["results"]], [3, 1, 1]
+        )
+        self.assertEqual(
+            [item["status"] for item in output["results"]], ["error", "error", "success"]
+        )
+        self.assertEqual(clock.sleeps[:2], [30.0, 60.0])
+        self.assertNotIn(30.0, clock.sleeps[2:])
+
+
+class StdinEncodingTests(unittest.TestCase):
+    """Issue #53: Windows pipes default to the ANSI code page (cp950 on zh-TW)."""
+
+    ADDRESS = "台北市信義區市府路 1 號"
+
+    def _query(self, raw: bytes, text_encoding: str = "cp950"):
+        payload_transport = FakeTransport(
+            [google_routes.HttpResponse(200, provider_success(), {})]
+        )
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            credential_path = Path(directory) / "google-routes.toml"
+            credential_path.write_text(
+                'schema_version = "1"\napi_key = "test-key-not-a-real-secret"\n',
+                encoding="utf-8",
+            )
+            if os.name != "nt":
+                credential_path.chmod(0o600)
+            exit_code = google_routes.run(
+                ["query"],
+                stdin=io.TextIOWrapper(io.BytesIO(raw), encoding=text_encoding),
+                stdout=stdout,
+                stderr=io.StringIO(),
+                environ={},
+                transport=payload_transport,
+                credential_path=credential_path,
+            )
+        return exit_code, stdout.getvalue(), payload_transport
+
+    def _payload(self) -> dict[str, object]:
+        request = route_request()
+        request["origin"] = {"address": self.ADDRESS}
+        return batch(request)
+
+    def test_utf8_stdin_reaches_google_unchanged_under_cp950_text_layer(self) -> None:
+        raw = json.dumps(self._payload(), ensure_ascii=False).encode("utf-8")
+
+        exit_code, _, transport = self._query(raw)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(transport.calls[0]["body"]["origin"]["address"], self.ADDRESS)
+
+    def test_utf8_bom_is_accepted(self) -> None:
+        raw = b"\xef\xbb\xbf" + json.dumps(self._payload(), ensure_ascii=False).encode("utf-8")
+
+        exit_code, _, transport = self._query(raw)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(transport.calls[0]["body"]["origin"]["address"], self.ADDRESS)
+
+    def test_non_utf8_stdin_is_invalid_input_without_any_call(self) -> None:
+        raw = json.dumps(self._payload(), ensure_ascii=False).encode("cp950")
+
+        exit_code, stdout, transport = self._query(raw)
+
+        self.assertEqual(exit_code, 2)
+        error = json.loads(stdout)["error"]
+        self.assertEqual(error["code"], "invalid_input")
+        self.assertEqual(error["path"], "$")
+        self.assertIn("UTF-8", error["message"])
+        self.assertEqual(transport.calls, [])
+
+    def test_smoke_input_that_is_not_utf8_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "smoke.json"
+            path.write_bytes(json.dumps(self._payload(), ensure_ascii=False).encode("cp950"))
+            stderr = io.StringIO()
+
+            exit_code = google_routes_smoke.run(
+                [str(path), "--confirm-billable-smoke"],
+                credential_path=Path(directory) / "missing.toml",
+                stdout=io.StringIO(),
+                stderr=stderr,
+            )
+
+        self.assertEqual(exit_code, 2)
+        self.assertIn("smoke input 無效", stderr.getvalue())
 
 
 class ExampleTests(unittest.TestCase):
