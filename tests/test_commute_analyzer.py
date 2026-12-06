@@ -233,6 +233,7 @@ class CapabilitiesTests(unittest.TestCase):
                     "capabilities",
                     "config path",
                     "config check",
+                    "config migrate",
                     "plan",
                     "run",
                 ],
@@ -914,7 +915,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(calls, ["capabilities"])
         self.assertEqual(json.loads(stdout.getvalue())["preview"]["request_count"], 20)
         self.assertIn("legacy_windows_appdata_path", stderr.getvalue())
-        self.assertIn("人工移至", stderr.getvalue())
+        self.assertIn("config migrate", stderr.getvalue())
 
     def test_modified_plan_is_rejected_before_execution(self) -> None:
         plan = commute_analyzer.build_plan(
@@ -2531,8 +2532,8 @@ class ConfigCliTests(unittest.TestCase):
                     {
                         "code": "legacy_windows_appdata_path",
                         "message": (
-                            "目前使用舊 Windows AppData config；"
-                            "請人工移至跨 runtime 預設路徑"
+                            "目前使用舊 Windows AppData config；3.0 起不再讀取舊位置。"
+                            "請告訴使用者，經同意後執行 config migrate 複製到新位置"
                         ),
                     }
                 ],
@@ -2691,7 +2692,7 @@ class ConfigCliTests(unittest.TestCase):
         self.assertEqual(error["code"], "CONFIG_NOT_FOUND")
         self.assertEqual(error["path"], "$config")
         self.assertIn("config path", error["message"])
-        self.assertIn("人工", error["message"])
+        self.assertIn("config migrate", error["message"])
 
     def test_config_check_validates_legacy_file_and_preserves_migration_warning(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -2947,6 +2948,162 @@ class Issue72InputSafetyTests(unittest.TestCase):
                 )
                 self.assertFalse(output_dir.exists())
         self.assertEqual(calls, [])
+
+
+class ConfigMigrateTests(unittest.TestCase):
+    def _layout(self, root: Path) -> dict[str, Path]:
+        environ = {
+            "APPDATA": str(root / "roaming"),
+            "LOCALAPPDATA": str(root / "local"),
+        }
+        legacy = commute_analyzer.legacy_windows_private_paths(
+            environ=environ, home=root / "home"
+        )
+        target = commute_analyzer.default_private_paths(
+            platform_name="win32", environ={}, home=root / "home"
+        )
+        return {"environ": environ, "legacy": legacy, "target": target}
+
+    def _migrate(self, root: Path, environ: dict[str, str], platform: str = "win32"):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        exit_code = commute_analyzer.run_cli(
+            ["config", "migrate"],
+            stdin=io.StringIO(""),
+            stdout=stdout,
+            stderr=stderr,
+            environ=environ,
+            home=root / "home",
+            platform_name=platform,
+        )
+        return exit_code, json.loads(stdout.getvalue()), stderr.getvalue()
+
+    @staticmethod
+    def _write(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_copies_config_ledger_and_reports_and_keeps_legacy_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            legacy, target = layout["legacy"], layout["target"]
+            config_text = json.dumps(private_config(), ensure_ascii=False)
+            self._write(legacy["config"], config_text)
+            self._write(legacy["ledger"], '{"plan_id":"old"}\n')
+            self._write(legacy["reports"] / "2026-01-01-abc.md", "# 舊報告\n")
+
+            exit_code, output, stderr = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 0)
+            statuses = {
+                (item["kind"], Path(item["target"]).name): item["status"]
+                for item in output["migration"]["files"]
+            }
+            self.assertEqual(
+                statuses,
+                {
+                    ("config", "config.json"): "copied",
+                    ("usage_ledger", "usage.jsonl"): "copied",
+                    ("report", "2026-01-01-abc.md"): "copied",
+                },
+            )
+            self.assertEqual(target["config"].read_text(encoding="utf-8"), config_text)
+            self.assertTrue(legacy["config"].is_file())
+            self.assertTrue((target["reports"] / "2026-01-01-abc.md").is_file())
+            self.assertIn("已複製 3 個檔案", stderr)
+            self.assertNotIn("示例市", output.__repr__() + stderr)
+
+            # After migration the CLI uses the new file and the warning is gone.
+            resolution = commute_analyzer.resolve_private_config(
+                platform_name="win32", environ=layout["environ"], home=root / "home"
+            )
+            self.assertEqual(resolution["source"], "cross_runtime_default")
+            self.assertEqual(resolution["warnings"], [])
+
+    def test_existing_targets_are_never_overwritten(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            legacy, target = layout["legacy"], layout["target"]
+            self._write(legacy["config"], "legacy")
+            self._write(legacy["ledger"], "legacy")
+            self._write(target["config"], "new")
+            self._write(target["ledger"], "new")
+
+            exit_code, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(
+                [item["status"] for item in output["migration"]["files"]],
+                ["skipped_existing", "skipped_existing"],
+            )
+            self.assertEqual(target["config"].read_text(encoding="utf-8"), "new")
+            self.assertEqual(target["ledger"].read_text(encoding="utf-8"), "new")
+
+    def test_missing_legacy_files_are_reported_without_creating_anything(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+
+            exit_code, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(
+                [(item["kind"], item["status"]) for item in output["migration"]["files"]],
+                [("config", "missing"), ("usage_ledger", "missing")],
+            )
+            self.assertFalse((root / "home").exists())
+
+    def test_partial_legacy_data_copies_only_what_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            self._write(layout["legacy"]["ledger"], "legacy")
+
+            _, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(
+                [item["status"] for item in output["migration"]["files"]],
+                ["missing", "copied"],
+            )
+            self.assertFalse(layout["target"]["config"].exists())
+
+    def test_override_does_not_change_the_migration_target(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            self._write(layout["legacy"]["config"], "legacy")
+            environ = {**layout["environ"], "COMMUTE_ANALYZER_CONFIG": str(root / "custom.json")}
+
+            _, output, _ = self._migrate(root, environ)
+
+            self.assertEqual(
+                output["migration"]["files"][0]["target"], str(layout["target"]["config"])
+            )
+            self.assertFalse((root / "custom.json").exists())
+
+    def test_unwritable_target_is_a_migration_error_not_a_skip(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            self._write(layout["legacy"]["config"], "legacy")
+            # A file where the new config folder should be.
+            self._write(layout["target"]["config"].parent, "blocker")
+
+            exit_code, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 2)
+            self.assertEqual(output["error"]["code"], "MIGRATION_FAILED")
+            self.assertTrue(layout["legacy"]["config"].is_file())
+
+    def test_other_platforms_have_nothing_to_migrate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            exit_code, output, stderr = self._migrate(Path(temporary), {}, "linux")
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output["migration"], {"applicable": False, "files": []})
+        self.assertIn("只有 Windows", stderr)
 
 
 if __name__ == "__main__":

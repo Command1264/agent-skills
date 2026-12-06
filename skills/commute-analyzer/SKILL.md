@@ -17,9 +17,12 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    `GOOGLE_ROUTES_NOT_FOUND`，不相容時回 `GOOGLE_ROUTES_INCOMPATIBLE`。兩者都依
    [`references/dependency-resolution.md`](references/dependency-resolution.md) 停止並提供安裝或
    更新指令，不自行安裝。
-2. 執行完全離線的 `config path` 與 `config check`。兩者只輸出安全 metadata；Windows 顯示
-   `legacy_windows_appdata_path` 時，依 [`references/private-data.md`](references/private-data.md)
-   人工遷移，不自動讀取、複製或搬移。依結果處理：
+2. 執行完全離線的 `config path` 與 `config check`。兩者只輸出安全 metadata。依結果處理：
+   - **Windows 顯示 `legacy_windows_appdata_path`**（`migration_required: true`）：程式暫時使用舊
+     `%APPDATA%` config，3.0 起不再讀取。每次看到都要告訴使用者，並詢問是否執行
+     `config migrate` 複製到新位置；使用者同意才執行，執行後再跑 `config check`。它不覆寫、
+     不刪除檔案；舊檔由使用者確認後自行刪除。細節見
+     [`references/private-data.md`](references/private-data.md)。
    - **config 不存在**（`configured: false` 或 `CONFIG_NOT_FOUND`）：停止，顯示 `default_path`，
      請使用者以 [`examples/config-v2.json`](examples/config-v2.json) 為範本自行建立。
    - **config 是 v1，但需求要用 v2 功能**（inline 地點、多站、去回程不同）：停止，說明需要

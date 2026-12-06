@@ -28,6 +28,21 @@ home／company 同名（`DUPLICATE_POINT_LABEL`）也在這裡檢查，`config c
 回程出發時間必須晚於去程（兩者在同一天取樣）；config 違反時回 `INVALID_CONFIG`，plan request 覆寫後
 違反時 `plan` 回 `INVALID_INPUT`、`$.return_departure_time`。
 
+## `config migrate`
+
+完全離線，不讀取或驗證檔案內容。只在 Windows 把舊 `%APPDATA%` config 與 `%LOCALAPPDATA%` 的
+`usage.jsonl`、`reports\` 檔案複製到新預設位置（忽略 `COMMUTE_ANALYZER_CONFIG`）。輸出：
+
+```json
+{"schema_version": "2", "migration": {"applicable": true, "files": [
+  {"kind": "config", "source": "…", "target": "…", "status": "copied"}
+]}}
+```
+
+`kind` 是 `config`、`usage_ledger` 或 `report`；`status` 是 `copied`、`skipped_existing`（新位置
+已有檔案，不覆寫）或 `missing`（沒有舊檔）。舊檔一律保留。其他平台回 `applicable: false`、
+`files: []`。複製失敗時 exit `2`、`MIGRATION_FAILED`、`$migration`，不完整的新檔會刪除。
+
 ## `plan [--config PATH]`
 
 stdin 必須是 `plan-request-v1` 或 `plan-request-v2`，且與 config 使用相同 schema version：

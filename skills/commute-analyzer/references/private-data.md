@@ -23,9 +23,22 @@ virtualization 可能讓 PowerShell 與 Python 看到相同字串、不同實體
 `%USERPROFILE%` 下的跨 runtime 路徑。
 
 若新 config 不存在且目前 runtime 看得到舊 `%APPDATA%` config，程式會暫時使用舊檔並輸出
-`legacy_windows_appdata_path` 警告。請人工將 config 移到 `config path` 顯示的
-`default_path`，再執行 `config check`；程式不會自動讀取、複製、搬移或刪除私人檔案。
-舊 reports 與 ledger 不需搬移，新執行結果會寫入新的 data 根目錄。
+`legacy_windows_appdata_path` 警告。這是到 3.0 為止的過渡期；3.0 起不再讀取舊位置。
+
+使用者同意後執行：
+
+```powershell
+python scripts/commute_analyzer.py config migrate
+python scripts/commute_analyzer.py config check
+```
+
+`config migrate` 把舊 config、`usage.jsonl` 與 `reports\` 內的檔案複製到 `config path` 顯示的
+新位置。新位置已有同名檔案時略過（`skipped_existing`），不覆寫；舊檔全部保留，使用者確認新位置
+可用後再自行刪除。輸出只列出路徑與 `copied`／`skipped_existing`／`missing`，不含檔案內容。
+`COMMUTE_ANALYZER_CONFIG` 不影響遷移目標。
+
+不要改用 PowerShell 的 `Copy-Item` 或 `robocopy`：packaged Python 的 AppData 重新導向可能讓
+PowerShell 讀到另一份檔案，`config migrate` 由同一個 Python 執行，看到的檔案與 CLI 相同。
 
 ## 資料分類
 
