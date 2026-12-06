@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import statistics
 from datetime import datetime
+from pathlib import Path
 from typing import Mapping
 
 from commute_common import (
@@ -50,7 +51,11 @@ def _route_query_from_plan(plan: Mapping[str, object]) -> dict[str, object]:
 
 
 def analyze_route_results(
-    plan: Mapping[str, object], route_value: object, *, now: datetime
+    plan: Mapping[str, object],
+    route_value: object,
+    *,
+    now: datetime,
+    home: Path | None = None,
 ) -> dict[str, object]:
     schedule = _require_object(plan.get("schedule"), "$.schedule")
     weeks = _bounded_int(schedule.get("weeks"), "$.schedule.weeks", 1, 4)
@@ -284,7 +289,7 @@ def analyze_route_results(
         "plan_id": plan["plan_id"],
         "generated_at": now.isoformat(),
         "status": overall_status,
-        "dependency_path": plan["dependency"]["path"],
+        "dependency_path": _without_home(str(plan["dependency"]["path"]), home),
         "request_summary": {
             "planned": len(normalized_samples),
             "actual_http_requests": attempts,
@@ -456,3 +461,13 @@ def _statistics(values: list[float]) -> dict[str, int | float] | None:
 
 def _clean_number(value: float) -> int | float:
     return int(value) if float(value).is_integer() else value
+
+
+def _without_home(path: str, home: Path | None) -> str:
+    """Show a path under the home folder as ~/..., so reports carry no OS user name."""
+    home_dir = Path.home() if home is None else home
+    try:
+        relative = Path(path).relative_to(home_dir)
+    except ValueError:
+        return path
+    return str(Path("~") / relative)
