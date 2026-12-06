@@ -27,6 +27,8 @@
 - 超過 20 筆且沒有 `confirmed_request_count` 的既有呼叫方式不再被接受。SKILL.md 明文規定只有使用者
   看過筆數並同意後才可填入，且不得拆成多個小批次繞過。
 
+- 文件：SKILL.md 寫明缺 UTC offset 或使用相對日期時要問使用者、時間已過時停止；`request_id` 不含地址的規則移到一般流程，smoke 規則移到 `references/smoke-test.md`。`cli-contract.md` 補上每筆結果的欄位表，exit `0` 補上 `credentials` 命令。新增 5 個 evals（#75）。
+
 ### Fixed
 
 - HTTP 錯誤回應（4xx、5xx、被拒絕的 redirect）讀完後關閉連線；原本留給垃圾回收，會出現

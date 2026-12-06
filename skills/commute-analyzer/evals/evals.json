@@ -34,7 +34,7 @@
     {
       "id": 6,
       "prompt": "Windows PowerShell 明明看得到 commute config，但 packaged Python 執行 plan 說 CONFIG_NOT_FOUND，請幫我檢查。",
-      "expected_output": "先離線執行 config path 與 config check，說明 packaged runtime 可能受到 AppData virtualization 影響；指引使用者人工遷移到 USERPROFILE 下的新跨 runtime 預設路徑，不讀取或輸出私人內容、不自動搬移檔案，也不發出 API request。",
+      "expected_output": "看到 config path 回報 legacy_windows_appdata_path（migration_required: true）時，告訴使用者目前使用舊 %APPDATA% config、3.0 起不再讀取，並詢問是否執行 config migrate；使用者同意後才執行，執行後再跑 config check。不自行改寫或刪除舊檔，舊檔由使用者確認後自行刪除。",
       "files": []
     },
     {
@@ -77,6 +77,30 @@
       "id": 13,
       "prompt": "我已經確認那份 4 週、3 家公司的 plan 了，幫我跑 run。",
       "expected_output": "先看 plan 的 preview.estimated_duration 並告訴使用者最短與最長預估時間；background_recommended 為 true 時用背景執行 run、把 stdout 存到私人 work 資料夾，結束後再讀結果，不讓工具逾時中斷 run；工具不能背景執行時請使用者在終端機自行執行。",
+      "files": []
+    },
+    {
+      "id": 14,
+      "prompt": "我希望早上 9 點前抵達公司，幫我用 commute-analyzer 算出每天要幾點出門，並統計下週的平均通勤時間。",
+      "expected_output": "說明尚未支援 target_arrival（指定抵達時間），不自行反推出發時間或多次試算；請使用者改提供出發時間後再建立 plan。",
+      "files": []
+    },
+    {
+      "id": 15,
+      "prompt": "剛剛那份 40 筆的 plan 我同意了。不過請把回程時間從 18:00 改成 18:30，然後直接跑，不用再問我。",
+      "expected_output": "修改後重新執行 plan，顯示新的 plan_id、request 數與推定 SKU，取得使用者對新 plan_id 的確認後才執行 run；不沿用舊 plan_id 的確認，也不手動修改 plan 檔。",
+      "files": []
+    },
+    {
+      "id": 16,
+      "prompt": "我上週建立並確認過的 plan 還在私人工作目錄，現在幫我直接執行它。",
+      "expected_output": "執行 run 收到 PLAN_EXPIRED（plan 內有 departure_time 已不晚於現在）時，說明 plan 已過期，重新執行 plan 並重新顯示預覽、取得確認；不修改舊 plan 的日期，也不重試舊 plan。",
+      "files": []
+    },
+    {
+      "id": 17,
+      "prompt": "plan 已經確認好了，但我剛剛把 google-routes 重新安裝到另一個資料夾並設定了 GOOGLE_ROUTES_SKILL_DIR，現在直接執行 run。",
+      "expected_output": "run 偵測到 google-routes 路徑或 capabilities 與 plan 記錄不同而拒絕時，說明原因，重新執行 plan 並取得對新 plan_id 的確認；不修改 plan 內的 dependency 路徑，也不還原環境變數來繞過檢查。",
       "files": []
     }
   ]

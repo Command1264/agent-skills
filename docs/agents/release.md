@@ -31,6 +31,9 @@
   mock integration tests、文件連結與 artifact inspection。
 - 對使用外部 API 的 Skill，首次發布或 HTTP adapter、認證、field mask、response parser、
   provider contract 改變時，執行受硬上限保護的本機真實 API smoke test。
+- 發布 google-routes 或 commute-analyzer 前，重新查證 Google Routes API 的 SKU 分類與價目：
+  程式把 `DRIVE` 寫死為 Compute Routes Pro、`TWO_WHEELER` 寫死為 Compute Routes Enterprise，
+  預覽顯示的推定 SKU 依此而來。官方分類改變時，同一次發布修正程式、文件與測試。
 - 發布說明分開記錄 Agent 驗證、使用者驗收、真實外部服務證據與未驗證限制。
 - 在 README 加入安裝或 pinning 命令前，必須以當時版本的 `npx skills` 實際驗證；不只依
   舊文件或推測的 Git ref 語法。

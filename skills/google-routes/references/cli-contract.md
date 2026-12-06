@@ -54,6 +54,26 @@ Google 依 proto3 JSON 規則省略值為 0 的欄位；route 或 leg 缺少 `di
 每筆結果保留 `request_id`。兩個 profile 都不含 polyline、steps、viewport、route token、
 完整地址或完整 provider response。
 
+### 每筆結果的欄位
+
+`results` 的每一項是路線結果或錯誤結果，順序與 `requests` 相同。
+
+| 欄位 | 路線結果 | 錯誤結果 | 說明 |
+| --- | :---: | :---: | --- |
+| `request_id` | ✓ | ✓ | 與輸入相同 |
+| `status` | `success`／`degraded` | `error` | `degraded` 代表 Google 回傳了 fallback 路線 |
+| `travel_mode` | ✓ | ✓ | `DRIVE` 或 `TWO_WHEELER` |
+| `attempts` | ✓ | ✓ | 實際送出的 HTTP 次數，1–3 |
+| `distance_meters` | ✓ | | 整數；Google 省略時為 `0` |
+| `duration_seconds` | ✓ | | 含交通狀況的時間 |
+| `static_duration_seconds` | ✓ | | 不含交通狀況的時間 |
+| `warnings` | ✓ | | Google 回傳的警告文字 |
+| `fallback` | ✓ | | `{"routing_mode", "reason"}`，沒有 fallback 時為 `null` |
+| `origin_place_id`、`destination_place_id` | `summary` | | Google 回傳的 Place ID，可為 `null` |
+| `points` | `itinerary_summary` | | 依序的 `{"label", "place_id"}`，2–12 個 |
+| `legs` | `itinerary_summary` | | 每段 `{"from_label", "to_label", "distance_meters", "duration_seconds", "static_duration_seconds"}` |
+| `error` | | ✓ | `{"code", "message", "retryable", "http_status"?}` |
+
 ## Error envelope
 
 exit `2` 時 stdout 是一個遵循 [`../schemas/error-v1.schema.json`](../schemas/error-v1.schema.json)
@@ -76,7 +96,7 @@ exit `2` 時 stdout 是一個遵循 [`../schemas/error-v1.schema.json`](../schem
 
 | Code | 意義 |
 | ---: | --- |
-| `0` | 完整成功或 `capabilities` 成功 |
+| `0` | `query` 完整成功，或 `capabilities`、`credentials path`／`check`／`set` 成功 |
 | `2` | CLI 用法、JSON、schema 或 credential 錯誤；Python 低於 3.11 時任何命令都以此結束，stderr 為 `python_version_unsupported` 說明，stdout 為空 |
 | `3` | 降級或部分成功 |
 | `4` | 所有 route requests 在有限重試後失敗 |
