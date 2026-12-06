@@ -10,9 +10,28 @@
   stdout 僅輸出一個 JSON envelope，診斷只寫入 stderr。stdin 不是 UTF-8 時回傳 exit `2`、
   `invalid_input`、path `$`，不呼叫 Google API。
 
+每個命令都可加上 `--locale <tag>`（位置不限，也可寫成 `--locale=<tag>`），見下方「訊息語言」。
+
 Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials set` 不接受
 `--api-key`、stdin key 欄位或自訂 credential path；完整契約見
 [`credentials.md`](credentials.md)。
+
+## 訊息語言
+
+人類可讀的文字（error envelope 與每筆結果的 `message`、warnings 的 `message`、stderr 診斷）依下列
+順序選擇語言：
+
+1. `--locale <tag>` 參數。
+2. 環境變數 `COMMAND1264_SKILLS_LOCALE`（本 Skill 庫共用）。
+3. 預設 `zh-TW`。google-routes 沒有一般設定檔，所以沒有 config 層級。
+
+支援的語言列在 `capabilities` 的 `locales`（目前 `en`、`zh-TW`），預設值在 `default_locale`。
+語言代碼不分大小寫，`_` 等同 `-`；沒有完全相同的代碼時改用主要語言（`en-US` → `en`）。
+找不到對應語言或該語言的訊息檔無效時，在 stderr 警告並改用預設語言，命令照常執行。
+`--locale` 沒有值時回 exit `2`、`usage_error`。不會偵測作業系統語言。
+
+語言不影響 `code`、`path`、JSON 欄位、schema version 或 exit code。訊息檔位於 `locales/<tag>.json`，
+只含訊息模板。
 
 ## Query envelope
 

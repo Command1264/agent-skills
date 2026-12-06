@@ -12,6 +12,8 @@ import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Callable, Mapping
 
+from google_routes_messages import _t
+
 
 CREDENTIAL_SCHEMA_VERSION = "1"
 MAX_CREDENTIAL_FILE_BYTES = 8 * 1024
@@ -96,7 +98,7 @@ def load_credentials(
         raise CredentialError(
             "legacy_api_key_environment_variable",
             "$environment.GOOGLE_MAPS_API_KEY",
-            "請移除舊環境變數；google-routes v2 只使用 secret file",
+            _t("credential.legacy_variable"),
         )
     raw = _read_regular_private_file(path)
     try:
@@ -105,19 +107,19 @@ def load_credentials(
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file",
-            "檔案必須是 UTF-8 TOML 且符合 credential schema v1",
+            _t("credential.invalid_toml"),
         ) from error
     if set(value) != _EXPECTED_FIELDS:
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file",
-            "只能包含 schema_version 與 api_key",
+            _t("credential.unexpected_fields"),
         )
     if value.get("schema_version") != CREDENTIAL_SCHEMA_VERSION:
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file.schema_version",
-            "schema_version 必須是 1",
+            _t("credential.schema_version"),
         )
     api_key = _validate_api_key(value.get("api_key"))
     return GoogleRoutesCredentials(
@@ -140,7 +142,7 @@ def write_credentials(
         raise CredentialError(
             "credential_update_failed",
             "$credential_file",
-            "未取得 API key，既有 credential 未變更",
+            _t("credential.no_key_entered"),
         ) from error
 
     parent = path.parent
@@ -150,7 +152,7 @@ def write_credentials(
         raise CredentialError(
             "credential_update_failed",
             "$credential_file",
-            "無法建立 credential 目錄",
+            _t("credential.cannot_create_dir"),
         ) from error
 
     content = (
@@ -161,7 +163,7 @@ def write_credentials(
         raise CredentialError(
             "credential_file_too_large",
             "$credential_file.api_key",
-            f"credential file 不得超過 {MAX_CREDENTIAL_FILE_BYTES} bytes",
+            _t("credential.too_large", limit=MAX_CREDENTIAL_FILE_BYTES),
         )
     temporary_path: Path | None = None
     try:
@@ -191,7 +193,7 @@ def write_credentials(
         raise CredentialError(
             "credential_update_failed",
             "$credential_file",
-            "無法安全更新 credential；既有檔案未被刻意覆寫",
+            _t("credential.update_failed"),
         ) from error
     finally:
         if temporary_path is not None:
@@ -214,31 +216,31 @@ def _read_regular_private_file(path: Path) -> bytes:
         raise CredentialError(
             "credential_file_not_found",
             "$credential_file",
-            "找不到 google-routes secret file；請執行 credentials set",
+            _t("credential.not_found"),
         ) from error
     except OSError as error:
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file",
-            "credential file 無法檢查",
+            _t("credential.cannot_inspect"),
         ) from error
     if not stat.S_ISREG(metadata.st_mode):
         raise CredentialError(
             "credential_file_not_regular",
             "$credential_file",
-            "credential 路徑必須是一般檔案且不得是 symbolic link",
+            _t("credential.not_regular"),
         )
     if metadata.st_size > MAX_CREDENTIAL_FILE_BYTES:
         raise CredentialError(
             "credential_file_too_large",
             "$credential_file",
-            f"credential file 不得超過 {MAX_CREDENTIAL_FILE_BYTES} bytes",
+            _t("credential.too_large", limit=MAX_CREDENTIAL_FILE_BYTES),
         )
     if os.name != "nt" and stat.S_IMODE(metadata.st_mode) & 0o077:
         raise CredentialError(
             "credential_file_permissions_unsafe",
             "$credential_file",
-            "credential file 僅能由目前使用者讀寫；請設定為 0600",
+            _t("credential.permissions"),
         )
     try:
         with path.open("rb") as stream:
@@ -247,13 +249,13 @@ def _read_regular_private_file(path: Path) -> bytes:
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file",
-            "credential file 無法讀取",
+            _t("credential.cannot_read"),
         ) from error
     if len(raw) > MAX_CREDENTIAL_FILE_BYTES:
         raise CredentialError(
             "credential_file_too_large",
             "$credential_file",
-            f"credential file 不得超過 {MAX_CREDENTIAL_FILE_BYTES} bytes",
+            _t("credential.too_large", limit=MAX_CREDENTIAL_FILE_BYTES),
         )
     return raw
 
@@ -263,25 +265,25 @@ def _validate_api_key(value: object) -> str:
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file.api_key",
-            "api_key 必須是非空字串",
+            _t("credential.api_key_type"),
         )
     if not value or value != value.strip() or any(character.isspace() for character in value):
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file.api_key",
-            "api_key 不得為空或包含空白",
+            _t("credential.api_key_whitespace"),
         )
     if not all(33 <= ord(character) <= 126 for character in value):
         # HTTP headers are latin-1; a non-ASCII key would crash at send time.
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file.api_key",
-            "api_key 只能包含英數字與 ASCII 符號，請重新複製 Google Cloud Console 上的 key",
+            _t("credential.api_key_ascii"),
         )
     if value.casefold() in _PLACEHOLDERS:
         raise CredentialError(
             "credential_file_invalid",
             "$credential_file.api_key",
-            "api_key 仍是 placeholder，請填入受限 key",
+            _t("credential.api_key_placeholder"),
         )
     return value

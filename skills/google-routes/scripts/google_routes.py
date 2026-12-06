@@ -17,22 +17,33 @@ from typing import Any, Callable, Mapping, Protocol, TextIO
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import skill_i18n
+from google_routes_messages import DEFAULT_LOCALE, MESSAGES, _t
+
 
 MINIMUM_PYTHON = (3, 11)
 
 
-def _unsupported_python_message(version_info: tuple[int, ...]) -> str | None:
+def _unsupported_python_message(
+    version_info: tuple[int, ...],
+    argv: list[str] | tuple[str, ...] = (),
+    environ: Mapping[str, str] | None = None,
+) -> str | None:
     """Explain an old interpreter before a later import fails with a bare traceback."""
     if tuple(version_info[:2]) >= MINIMUM_PYTHON:
         return None
     found = ".".join(str(part) for part in version_info[:3])
-    return (
-        f"python_version_unsupported：google-routes 需要 Python 3.11 以上，"
-        f"目前是 {found}。請改用 3.11 以上的 python 執行。"
-    )
+    _, option, _ = skill_i18n.split_locale_option(argv)
+    MESSAGES.select(skill_i18n.requested_locale(option, environ or {}))
+    try:
+        return _t("python.unsupported", found=found)
+    finally:
+        MESSAGES.select(None)
 
 
-_PYTHON_PROBLEM = _unsupported_python_message(tuple(sys.version_info))
+_PYTHON_PROBLEM = _unsupported_python_message(
+    tuple(sys.version_info), sys.argv[1:], os.environ
+)
 if _PYTHON_PROBLEM is not None:
     print(_PYTHON_PROBLEM, file=sys.stderr)
     raise SystemExit(2)
@@ -40,7 +51,7 @@ if _PYTHON_PROBLEM is not None:
 import google_routes_credentials  # noqa: E402  (needs tomllib from Python 3.11)
 
 
-SKILL_VERSION = "2.2.0"
+SKILL_VERSION = "2.3.0"
 UNCONFIRMED_REQUEST_LIMIT = 20
 _ABSENT = object()
 CLI_CONTRACT_VERSION = "2.0.0"
@@ -202,6 +213,8 @@ def capabilities() -> dict[str, object]:
         ],
         "travel_modes": list(SUPPORTED_TRAVEL_MODES),
         "output_profiles": ["summary", "itinerary_summary"],
+        "locales": MESSAGES.available(),
+        "default_locale": DEFAULT_LOCALE,
         "itinerary_limits": {
             "minimum_points": 2,
             "maximum_points": 12,
@@ -239,17 +252,18 @@ def validate_batch(value: object) -> dict[str, object]:
     schema_version = payload["schema_version"]
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         raise InputError(
-            "$.schema_version", f"只支援版本 {'、'.join(SUPPORTED_SCHEMA_VERSIONS)}"
+            "$.schema_version",
+            _t("input.schema_version", versions=_t("list.separator").join(SUPPORTED_SCHEMA_VERSIONS)),
         )
     expected_profile = "summary" if schema_version == "1" else "itinerary_summary"
     if payload["profile"] != expected_profile:
-        raise InputError("$.profile", f"schema v{schema_version} 必須使用 {expected_profile}")
+        raise InputError("$.profile", _t("input.profile", schema_version=schema_version, profile=expected_profile))
     qpm = payload.get("rate_limit_qpm", 60)
     if isinstance(qpm, bool) or not isinstance(qpm, int) or not 1 <= qpm <= 3000:
-        raise InputError("$.rate_limit_qpm", "必須是 1 到 3000 的整數")
+        raise InputError("$.rate_limit_qpm", _t("input.rate_limit_qpm"))
     requests = payload["requests"]
     if not isinstance(requests, list) or not requests:
-        raise InputError("$.requests", "必須是至少包含一筆的陣列")
+        raise InputError("$.requests", _t("input.requests_empty"))
     _validate_request_confirmation(
         payload.get("confirmed_request_count", _ABSENT), len(requests)
     )
@@ -270,10 +284,10 @@ def validate_batch(value: object) -> dict[str, object]:
         if not REQUEST_ID.fullmatch(request_id):
             raise InputError(
                 f"{path}.request_id",
-                "必須是 1–128 字元，且只使用英數字、點、底線或連字號",
+                _t("input.request_id_format"),
             )
         if request_id in request_ids:
-            raise InputError(f"{path}.request_id", "request_id 不得重複")
+            raise InputError(f"{path}.request_id", _t("input.request_id_duplicate"))
         request_ids.add(request_id)
         route_locations: dict[str, object]
         if schema_version == "1":
@@ -286,7 +300,7 @@ def validate_batch(value: object) -> dict[str, object]:
         else:
             points_value = request_item["points"]
             if not isinstance(points_value, list) or not 2 <= len(points_value) <= 12:
-                raise InputError(f"{path}.points", "必須包含 2 到 12 個有順序的地點")
+                raise InputError(f"{path}.points", _t("input.points_count"))
             points: list[dict[str, object]] = []
             for point_index, point_value in enumerate(points_value):
                 point_path = f"{path}.points[{point_index}]"
@@ -295,7 +309,7 @@ def validate_batch(value: object) -> dict[str, object]:
                 _require_fields(point, {"label", "location"}, point_path)
                 label = _require_nonempty_string(point["label"], f"{point_path}.label")
                 if len(label) > 80:
-                    raise InputError(f"{point_path}.label", "不得超過 80 個字元")
+                    raise InputError(f"{point_path}.label", _t("input.label_too_long"))
                 points.append(
                     {
                         "label": label,
@@ -309,7 +323,7 @@ def validate_batch(value: object) -> dict[str, object]:
         if travel_mode not in SUPPORTED_TRAVEL_MODES:
             raise InputError(
                 f"{path}.travel_mode",
-                f"必須是 {' 或 '.join(SUPPORTED_TRAVEL_MODES)}",
+                _t("input.travel_mode", modes=_t("list.or").join(SUPPORTED_TRAVEL_MODES)),
             )
         departure_time = _validate_departure_time(
             request_item["departure_time"], f"{path}.departure_time"
@@ -337,16 +351,19 @@ def _validate_request_confirmation(confirmed: object, request_count: int) -> Non
         if request_count > UNCONFIRMED_REQUEST_LIMIT:
             raise InputError(
                 path,
-                f"一次超過 {UNCONFIRMED_REQUEST_LIMIT} 筆付費請求；"
-                f"使用者確認筆數後，帶入 confirmed_request_count = {request_count}",
+                _t(
+                    "input.confirmation_required",
+                    limit=UNCONFIRMED_REQUEST_LIMIT,
+                    count=request_count,
+                ),
             )
         return
     if isinstance(confirmed, bool) or not isinstance(confirmed, int) or confirmed < 1:
-        raise InputError(path, "必須是正整數")
+        raise InputError(path, _t("input.positive_integer"))
     if confirmed != request_count:
         raise InputError(
             path,
-            f"確認的筆數 {confirmed} 與實際請求數 {request_count} 不同；請讓使用者重新確認",
+            _t("input.confirmation_mismatch", confirmed=confirmed, count=request_count),
         )
 
 
@@ -391,7 +408,7 @@ def execute_batch(
 ) -> tuple[dict[str, object], int]:
     validated = validate_batch(payload)
     if not api_key:
-        raise InputError("$credentials.api_key", "尚未解析有效 credential")
+        raise InputError("$credentials.api_key", _t("input.credential_unresolved"))
     if isinstance(max_retries, bool) or not isinstance(max_retries, int):
         raise ValueError("max_retries 必須是 0 到 2 的整數")
     if not 0 <= max_retries <= MAX_RETRIES:
@@ -470,7 +487,7 @@ def _execute_one(
         except NetworkTransportError:
             last_error = {
                 "code": "network_error",
-                "message": "無法連線至 Google Routes API",
+                "message": _t("provider.network_error"),
                 "retryable": True,
             }
             if attempts <= max_retries:
@@ -486,7 +503,7 @@ def _execute_one(
                     item,
                     attempts,
                     "invalid_provider_response",
-                    "Google Routes API 回應缺少必要欄位或格式錯誤",
+                    _t("provider.invalid_response"),
                     False,
                 )
 
@@ -662,7 +679,7 @@ def _provider_http_error(
     code = status_name if isinstance(status_name, str) else f"http_{response.status}"
     return {
         "code": code,
-        "message": f"Google Routes API 回傳 HTTP {response.status}",
+        "message": _t("provider.http_error", status=response.status),
         "retryable": retryable,
         "http_status": response.status,
     }
@@ -728,7 +745,7 @@ def _parse_retry_after(value: str) -> float | None:
 def _validate_location(value: object, path: str) -> dict[str, str]:
     location = _require_object(value, path)
     if set(location) not in ({"address"}, {"place_id"}):
-        raise InputError(path, "必須且只能提供 address 或 place_id")
+        raise InputError(path, _t("input.location_one_of"))
     key = next(iter(location))
     return {key: _require_nonempty_string(location[key], f"{path}.{key}")}
 
@@ -745,10 +762,10 @@ def _validate_departure_time(value: object, path: str) -> str:
     match = _RFC3339.fullmatch(text)
     if match is None:
         raise InputError(
-            path, "必須是 RFC 3339 日期時間，例如 2099-01-07T08:00:00+08:00"
+            path, _t("input.departure_format")
         )
     if match["offset"] is None:
-        raise InputError(path, "必須包含明確 UTC offset 或 Z")
+        raise InputError(path, _t("input.departure_offset"))
     fraction = match["fraction"] or ""
     offset = "+00:00" if match["offset"] in ("Z", "z") else match["offset"]
     # fromisoformat keeps at most microseconds; the full fraction is sent as given.
@@ -758,10 +775,10 @@ def _validate_departure_time(value: object, path: str) -> str:
             f"{match['date']}T{match['time']}{microseconds}{offset}"
         )
     except ValueError as error:
-        raise InputError(path, "日期或時間不存在") from error
+        raise InputError(path, _t("input.departure_invalid")) from error
     utc = parsed.astimezone(timezone.utc)
     if utc <= datetime.now(timezone.utc):
-        raise InputError(path, "必須是未來時間")
+        raise InputError(path, _t("input.departure_past"))
     suffix = f".{fraction}" if fraction else ""
     return utc.strftime("%Y-%m-%dT%H:%M:%S") + suffix + "Z"
 
@@ -815,26 +832,26 @@ def _decode_json_object(raw: bytes, *, tolerate_invalid: bool = False) -> dict[s
 
 def _require_object(value: object, path: str) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise InputError(path, "必須是 JSON object")
+        raise InputError(path, _t("input.object"))
     return value
 
 
 def _require_nonempty_string(value: object, path: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise InputError(path, "必須是非空字串")
+        raise InputError(path, _t("input.nonempty_string"))
     return value
 
 
 def _reject_unknown(value: Mapping[str, object], allowed: set[str], path: str) -> None:
     for key in value:
         if key not in allowed:
-            raise InputError(f"{path}.{key}", "未知欄位")
+            raise InputError(f"{path}.{key}", _t("input.unknown_field"))
 
 
 def _require_fields(value: Mapping[str, object], required: set[str], path: str) -> None:
     for key in sorted(required):
         if key not in value:
-            raise InputError(f"{path}.{key}", "缺少必要欄位")
+            raise InputError(f"{path}.{key}", _t("input.missing_field"))
 
 
 def _write_json(stream: TextIO, value: object) -> None:
@@ -849,13 +866,40 @@ def run(
     stdout: TextIO = sys.stdout,
     stderr: TextIO = sys.stderr,
     environ: Mapping[str, str] = os.environ,
+    **options: Any,
+) -> int:
+    arguments, locale_option, locale_error = skill_i18n.split_locale_option(
+        sys.argv[1:] if argv is None else argv
+    )
+    MESSAGES.select(
+        skill_i18n.requested_locale(locale_option, environ),
+        lambda message: print(message, file=stderr),
+    )
+    try:
+        if locale_error is not None:
+            message = _t("cli.locale_missing_value")
+            return _write_usage_error(message, message, stdout, stderr)
+        return _run_command(
+            arguments, stdin=stdin, stdout=stdout, stderr=stderr, environ=environ, **options
+        )
+    finally:
+        # Functions called directly after run() (tests, commute-analyzer) get the default.
+        MESSAGES.select(None)
+
+
+def _run_command(
+    arguments: list[str],
+    *,
+    stdin: TextIO = sys.stdin,
+    stdout: TextIO = sys.stdout,
+    stderr: TextIO = sys.stderr,
+    environ: Mapping[str, str] = os.environ,
     transport: Transport | None = None,
     platform_name: str | None = None,
     home: Path | None = None,
     credential_path: Path | None = None,
     credential_reader: Callable[[str], str] | None = None,
 ) -> int:
-    arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments == ["capabilities"]:
         _write_json(stdout, capabilities())
         return 0
@@ -880,7 +924,7 @@ def run(
                     raise google_routes_credentials.CredentialError(
                         "credential_interactive_required",
                         "$credential_file.api_key",
-                        "credentials set 必須在互動式終端執行",
+                        _t("cli.credentials_set_interactive"),
                     )
                 stored = google_routes_credentials.write_credentials(
                     path=resolved_credential_path
@@ -893,7 +937,7 @@ def run(
         except google_routes_credentials.CredentialError as error:
             return _write_credential_error(error, stdout, stderr)
         _write_credential_status(stored, platform_name, stdout)
-        print("google-routes secret file 已安全更新。", file=stderr)
+        print(_t("cli.credentials_updated"), file=stderr)
         return 0
     if arguments == ["credentials", "check"]:
         try:
@@ -906,37 +950,25 @@ def run(
                 raise google_routes_credentials.CredentialError(
                     "legacy_api_key_environment_variable",
                     "$environment.GOOGLE_MAPS_API_KEY",
-                    "secret file 有效，但仍須移除舊環境變數",
+                    _t("cli.legacy_variable_still_set"),
                 )
         except google_routes_credentials.CredentialError as error:
             return _write_credential_error(error, stdout, stderr)
         _write_credential_status(stored, platform_name, stdout)
         return 0
     if arguments != ["query"]:
-        _write_json(
-            stdout,
-            {
-                "schema_version": SCHEMA_VERSION,
-                "error": {
-                    "code": "usage_error",
-                    "message": (
-                        "用法：google_routes.py capabilities | credentials "
-                        "path|check|set | query"
-                    ),
-                },
-            },
-        )
-        print("請指定 capabilities、credentials path|check|set 或 query。", file=stderr)
-        return 2
+        return _write_usage_error(_t("cli.usage"), _t("cli.usage_hint"), stdout, stderr)
     try:
         payload = json.loads(_read_utf8_stdin(stdin))
     except UnicodeDecodeError:
         input_error = InputError(
-            "$", "stdin 必須是 UTF-8 JSON；請改用 UTF-8 檔案或設定 shell 輸出編碼為 UTF-8"
+            "$", _t("input.stdin_not_utf8")
         )
         return _write_input_error(input_error, stdout, stderr)
     except json.JSONDecodeError as error:
-        input_error = InputError("$", f"無效 JSON（第 {error.lineno} 行第 {error.colno} 欄）")
+        input_error = InputError(
+            "$", _t("input.invalid_json", line=error.lineno, column=error.colno)
+        )
         return _write_input_error(input_error, stdout, stderr)
     try:
         validated = validate_batch(payload)
@@ -957,11 +989,27 @@ def run(
         for status in ("success", "degraded", "error")
     }
     print(
-        "路線批次完成："
-        f"成功 {counts['success']}、降級 {counts['degraded']}、失敗 {counts['error']}。",
+        _t(
+            "cli.batch_summary",
+            success=counts["success"],
+            degraded=counts["degraded"],
+            error=counts["error"],
+        ),
         file=stderr,
     )
     return exit_code
+
+
+def _write_usage_error(message: str, hint: str, stdout: TextIO, stderr: TextIO) -> int:
+    _write_json(
+        stdout,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "error": {"code": "usage_error", "message": message},
+        },
+    )
+    print(hint, file=stderr)
+    return 2
 
 
 def _read_utf8_stdin(stdin: TextIO) -> str:
@@ -999,9 +1047,7 @@ def _credential_warnings(platform_name: str) -> list[dict[str, str]]:
     return [
         {
             "code": "windows_acl_not_verified",
-            "message": (
-                "檔案繼承 user-profile ACL；請以 icacls 檢查未授權帳號無讀取權限"
-            ),
+            "message": _t("cli.windows_acl_not_verified"),
         }
     ]
 
@@ -1022,7 +1068,7 @@ def _write_credential_error(
             },
         },
     )
-    print(f"Credential 錯誤：{error.code}（{error.path}）。", file=stderr)
+    print(_t("cli.credential_error", code=error.code, path=error.path), file=stderr)
     return 2
 
 
@@ -1038,7 +1084,7 @@ def _write_input_error(error: InputError, stdout: TextIO, stderr: TextIO) -> int
             },
         },
     )
-    print(f"輸入錯誤：{error.path}。", file=stderr)
+    print(_t("cli.input_error", path=error.path), file=stderr)
     return 2
 
 

@@ -77,6 +77,10 @@ pipe 前先設定 `$OutputEncoding`。跨平台 shell 可使用等價的 stdin p
 [`examples/query.json`](examples/query.json) 或
 [`examples/itinerary-query.json`](examples/itinerary-query.json) 建立輸入。
 
+訊息預設為繁體中文。使用者用英文溝通時加上 `--locale en`（或設定環境變數
+`COMMAND1264_SKILLS_LOCALE=en`）；只改變 `message` 與 stderr 的文字，`code`、`path`、JSON 欄位與
+exit code 不變，所以判斷結果時一律看 `code`，不要比對訊息文字。
+
 ## Google Cloud 前置
 
 真實查詢需要使用者自己的 Google Cloud project：

@@ -145,7 +145,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(stderr.getvalue(), "")
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result["skill_version"], "2.2.0")
+        self.assertEqual(result["skill_version"], "2.3.0")
         self.assertEqual(result["cli_contract_version"], "2.0.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["travel_modes"], ["DRIVE", "TWO_WHEELER"])
@@ -155,7 +155,7 @@ class ContractTests(unittest.TestCase):
     def test_capabilities_advertise_fixed_order_itinerary_contract(self) -> None:
         result = google_routes.capabilities()
 
-        self.assertEqual(result["skill_version"], "2.2.0")
+        self.assertEqual(result["skill_version"], "2.3.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["output_profiles"], ["summary", "itinerary_summary"])
         self.assertEqual(
