@@ -60,6 +60,10 @@ SCHEMA_EXAMPLE_PAIRS: tuple[SchemaExamplePair, ...] = (
         "skills/google-routes/examples/itinerary-result.json",
     ),
     (
+        "skills/google-routes/schemas/error-v1.schema.json",
+        "skills/google-routes/examples/error.json",
+    ),
+    (
         "skills/commute-analyzer/schemas/config-v1.schema.json",
         "skills/commute-analyzer/examples/config.json",
     ),

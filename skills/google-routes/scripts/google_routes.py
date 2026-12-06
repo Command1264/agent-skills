@@ -136,11 +136,12 @@ class UrllibTransport:
                     dict(response.headers.items()),
                 )
         except HTTPError as error:
-            return HttpResponse(
-                error.code,
-                _decode_json_object(error.read(), tolerate_invalid=True),
-                dict(error.headers.items()) if error.headers else {},
-            )
+            with error:  # HTTPError holds the open response; close it after reading.
+                return HttpResponse(
+                    error.code,
+                    _decode_json_object(error.read(), tolerate_invalid=True),
+                    dict(error.headers.items()) if error.headers else {},
+                )
         except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
             # HTTPException covers truncated bodies (IncompleteRead) and bad status lines.
             raise NetworkTransportError("Google Routes 網路請求失敗") from error
