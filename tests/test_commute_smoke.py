@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -420,6 +421,44 @@ class CommuteSmokeTests(unittest.TestCase):
 
         self.assertEqual(exit_code, 2)
         self.assertEqual(json.loads(stdout.getvalue())["error"]["code"], "PRIVATE_PLAN_REQUIRED")
+
+    def test_query_file_lives_in_private_data_and_old_leftovers_are_removed(self) -> None:
+        observed: dict[str, Path] = {}
+
+        def fake_smoke_runner(
+            skill_path: Path, query_path: Path, environ: dict[str, str]
+        ) -> tuple[int, str, str]:
+            observed["query_path"] = query_path
+            return 4, "{}", ""
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            smoke_dir = commute_smoke.commute_analyzer.default_private_paths(
+                platform_name=sys.platform, environ={}, home=home
+            )["data"] / "smoke"
+            smoke_dir.mkdir(parents=True)
+            leftover = smoke_dir / "commute-smoke-killed-run.json"
+            leftover.write_text('{"address": "示例市"}', encoding="utf-8")
+            unrelated = smoke_dir / "keep-me.txt"
+            unrelated.write_text("x", encoding="utf-8")
+
+            commute_smoke.run(
+                ["--confirm-billable-smoke", str(self._write_plan(Path(directory)))],
+                stdout=io.StringIO(),
+                stderr=io.StringIO(),
+                environ={},
+                now=NOW,
+                cwd=ROOT,
+                home=home,
+                dependency_runner=capabilities_runner,
+                dependency_smoke_runner=fake_smoke_runner,
+            )
+
+            self.assertEqual(observed["query_path"].parent, smoke_dir)
+            self.assertFalse(observed["query_path"].exists())
+            self.assertFalse(leftover.exists())
+            self.assertTrue(unrelated.exists())
+
 
 
 if __name__ == "__main__":

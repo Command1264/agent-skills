@@ -90,6 +90,14 @@ def _local_time(value: object, path: str) -> time:
     return time(hours, minutes)
 
 
+def _require_return_after_outbound(
+    outbound: time, return_time: time, return_path: str, code: str
+) -> None:
+    # Both directions are sampled on the same date.
+    if return_time <= outbound:
+        raise InputError(code, "回程出發時間必須晚於去程出發時間", return_path)
+
+
 def _weekdays(value: object) -> list[int]:
     return _weekdays_at_path(value, "$.weekdays")
 
@@ -159,7 +167,7 @@ def _read_json(stream: TextIO, label: str) -> object:
 
 def _read_json_file(path: Path) -> object:
     try:
-        with path.open("r", encoding="utf-8") as stream:
+        with path.open("r", encoding="utf-8-sig") as stream:
             return json.load(stream)
     except FileNotFoundError as error:
         raise InputError(
@@ -168,5 +176,17 @@ def _read_json_file(path: Path) -> object:
             "再人工建立或遷移 config",
             "$config",
         ) from error
-    except (OSError, json.JSONDecodeError) as error:
-        raise InputError("INVALID_CONFIG", "私人設定檔無法讀取或不是有效 JSON", "$config") from error
+    except UnicodeDecodeError as error:
+        raise InputError(
+            "INVALID_CONFIG",
+            "私人設定檔必須以 UTF-8 儲存；請用文字編輯器另存為 UTF-8",
+            "$config",
+        ) from error
+    except json.JSONDecodeError as error:
+        raise InputError(
+            "INVALID_CONFIG",
+            f"私人設定檔不是有效 JSON（第 {error.lineno} 行第 {error.colno} 欄）",
+            "$config",
+        ) from error
+    except OSError as error:
+        raise InputError("INVALID_CONFIG", "私人設定檔無法讀取", "$config") from error

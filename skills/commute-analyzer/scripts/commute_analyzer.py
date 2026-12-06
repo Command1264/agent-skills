@@ -50,7 +50,10 @@ from commute_storage import (
     _print_config_warnings,
     append_usage_ledger,
     default_private_paths,
+    is_within,
     legacy_windows_private_paths,
+    public_source_boundary,
+    require_private_output_dir,
     resolve_private_config,
     write_private_outputs,
 )
@@ -209,6 +212,9 @@ def run_cli(
     if argv and argv[0] == "run":
         try:
             output_argument, confirmed_plan_id = _parse_run_arguments(argv[1:])
+            if output_argument:
+                # Checked before any paid request, not after.
+                require_private_output_dir(Path(output_argument))
             effective_home = Path.home() if home is None else home
             effective_cwd = Path.cwd() if cwd is None else cwd
             effective_platform = sys.platform if platform_name is None else platform_name

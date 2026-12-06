@@ -12,6 +12,7 @@ from commute_common import (
     _nonempty_string,
     _parse_utc_offset,
     _reject_unknown,
+    _require_return_after_outbound,
     _require_object,
     _validate_location,
 )
@@ -155,9 +156,26 @@ def _validate_v1_config(config: Mapping[str, object]) -> dict[str, object]:
         for index, item in enumerate(companies_value)
     ]
     _reject_duplicate_company_ids(companies)
+    # The adapter turns these into Point labels; check them here so config check
+    # and plan agree on what is valid.
+    home_label = _label(
+        home["label"], "$config.home.label", "LEGACY_POINT_LABEL_INCOMPATIBLE"
+    )
+    for index, company in enumerate(companies):
+        name_path = f"$config.companies[{index}].name"
+        if _label(company["name"], name_path, "LEGACY_POINT_LABEL_INCOMPATIBLE") == home_label:
+            raise InputError(
+                "DUPLICATE_POINT_LABEL",
+                "同一 direction 的 Point label 不得重複",
+                name_path,
+            )
     _parse_utc_offset(config["utc_offset"], "$config.utc_offset")
-    _local_time(config["morning_departure_time"], "$config.morning_departure_time")
-    _local_time(config["evening_departure_time"], "$config.evening_departure_time")
+    _require_return_after_outbound(
+        _local_time(config["morning_departure_time"], "$config.morning_departure_time"),
+        _local_time(config["evening_departure_time"], "$config.evening_departure_time"),
+        "$config.evening_departure_time",
+        "INVALID_CONFIG",
+    )
     return {
         **config,
         "home": home,
@@ -191,5 +209,7 @@ def _reject_duplicate_company_ids(companies: list[dict[str, object]]) -> None:
     for index, company in enumerate(companies):
         company_id = str(company["id"])
         if company_id in seen:
-            raise InputError("INVALID_INPUT", "company id 不得重複", f"$.companies[{index}].id")
+            raise InputError(
+                "INVALID_CONFIG", "company id 不得重複", f"$config.companies[{index}].id"
+            )
         seen.add(company_id)
