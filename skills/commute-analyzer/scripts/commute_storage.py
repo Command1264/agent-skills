@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Mapping, TextIO
@@ -120,8 +121,8 @@ def resolve_private_config(
             {
                 "code": "legacy_windows_appdata_path",
                 "message": (
-                    "目前使用舊 Windows AppData config；"
-                    "請人工移至跨 runtime 預設路徑"
+                    "目前使用舊 Windows AppData config；3.0 起不再讀取舊位置。"
+                    "請告訴使用者，經同意後執行 config migrate 複製到新位置"
                 ),
             }
         ]
@@ -134,6 +135,79 @@ def resolve_private_config(
         "legacy_path": legacy_path,
         "warnings": warnings,
     }
+
+
+def migrate_legacy_windows_data(
+    *, platform_name: str, environ: Mapping[str, str], home: Path
+) -> dict[str, object]:
+    """Copy config, usage ledger and reports from the pre-1.1 Windows AppData paths.
+
+    Runs inside Python so it sees the same files as the CLI (MSIX packaged Python
+    redirects AppData per package). Existing targets are never overwritten and the
+    legacy files are kept for the user to delete.
+    """
+    if platform_name != "win32":
+        return {"applicable": False, "files": []}
+    legacy = legacy_windows_private_paths(environ=environ, home=home)
+    target = default_private_paths(
+        platform_name=platform_name,
+        environ={k: v for k, v in environ.items() if k != "COMMUTE_ANALYZER_CONFIG"},
+        home=home,
+    )
+    pairs = [
+        ("config", legacy["config"], target["config"]),
+        ("usage_ledger", legacy["ledger"], target["ledger"]),
+    ]
+    if legacy["reports"].is_dir():
+        pairs.extend(
+            ("report", source, target["reports"] / source.name)
+            for source in sorted(legacy["reports"].iterdir())
+            if source.is_file()
+        )
+    files = []
+    for kind, source, destination in pairs:
+        if not source.is_file():
+            status = "missing"
+        elif _copy_without_overwrite(source, destination):
+            status = "copied"
+        else:
+            status = "skipped_existing"
+        files.append(
+            {
+                "kind": kind,
+                "source": str(source),
+                "target": str(destination),
+                "status": status,
+            }
+        )
+    return {"applicable": True, "files": files}
+
+
+def _copy_without_overwrite(source: Path, destination: Path) -> bool:
+    """Copy unless the destination exists; return whether a copy was made."""
+    if destination.exists():
+        return False
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise _migration_error(source) from error
+    try:
+        with source.open("rb") as reader, destination.open("xb") as writer:
+            shutil.copyfileobj(reader, writer)
+    except FileExistsError:
+        return False  # Created after the check; keep that file.
+    except OSError as error:
+        destination.unlink(missing_ok=True)
+        raise _migration_error(source) from error
+    return True
+
+
+def _migration_error(source: Path) -> InputError:
+    return InputError(
+        "MIGRATION_FAILED",
+        f"無法複製 {source.name}；舊檔未變動，請確認新位置可寫入後重試",
+        "$migration",
+    )
 
 
 def _config_metadata(resolution: Mapping[str, object]) -> dict[str, object]:

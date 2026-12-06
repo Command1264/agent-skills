@@ -172,8 +172,8 @@ def _read_json_file(path: Path) -> object:
     except FileNotFoundError as error:
         raise InputError(
             "CONFIG_NOT_FOUND",
-            "找不到私人設定檔；請執行 config path 查看新預設與 legacy 路徑，"
-            "再人工建立或遷移 config",
+            "找不到私人設定檔；請執行 config path 查看預設路徑後建立 config；"
+            "Windows 舊 AppData 位置的 config 可用 config migrate 遷移",
             "$config",
         ) from error
     except UnicodeDecodeError as error:
