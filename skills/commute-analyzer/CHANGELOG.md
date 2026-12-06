@@ -10,6 +10,9 @@
 - `capabilities` 新增 `maximum_confirmation_threshold`（20）與 `maximum_plan_requests`（1000）。
 - plan 的 preview 新增 `estimated_duration`：最短與最長預估執行時間，以及是否建議背景執行。SKILL.md
   規定最短超過 60 秒時改用背景執行，避免工具逾時中斷 `run` 後 google-routes 子程序仍在計費（#62）。
+- `config migrate`：Windows 把舊 `%APPDATA%`／`%LOCALAPPDATA%` 的 config、usage ledger 與報告複製到新
+  位置，不覆寫、不刪除舊檔。`legacy_windows_appdata_path` 警告改為說明 3.0 起不再讀取舊位置，並要
+  Agent 告知使用者、經同意後執行；SKILL.md 原本要求人工搬移（#72）。
 
 ### Changed
 

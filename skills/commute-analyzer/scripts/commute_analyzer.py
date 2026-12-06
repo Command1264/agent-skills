@@ -52,6 +52,7 @@ from commute_storage import (
     default_private_paths,
     is_within,
     legacy_windows_private_paths,
+    migrate_legacy_windows_data,
     public_source_boundary,
     require_private_output_dir,
     resolve_private_config,
@@ -77,6 +78,7 @@ def capabilities() -> dict[str, object]:
             "capabilities",
             "config path",
             "config check",
+            "config migrate",
             "plan",
             "run",
         ],
@@ -160,6 +162,18 @@ def run_cli(
         _write_json(stdout, {"schema_version": "2", "config": metadata})
         _print_config_warnings(resolution, stderr)
         print("私人通勤設定有效。", file=stderr)
+        return 0
+    if argv == ["config", "migrate"]:
+        try:
+            migration = migrate_legacy_windows_data(
+                platform_name=sys.platform if platform_name is None else platform_name,
+                environ=environ,
+                home=Path.home() if home is None else home,
+            )
+        except InputError as error:
+            return _write_input_error(error, stdout, stderr)
+        _write_json(stdout, {"schema_version": "2", "migration": migration})
+        _print_migration_summary(migration, stderr)
         return 0
     if argv and argv[0] == "plan":
         config_argument: str | None = None
@@ -316,6 +330,21 @@ def _finish_paid_run(
     return {**analysis, "outputs": outputs}
 
 
+def _print_migration_summary(migration: Mapping[str, object], stderr: TextIO) -> None:
+    if not migration["applicable"]:
+        print("只有 Windows 的舊 AppData 位置需要遷移；未複製任何檔案。", file=stderr)
+        return
+    files = migration["files"]
+    assert isinstance(files, list)
+    copied = sum(1 for item in files if item["status"] == "copied")
+    skipped = sum(1 for item in files if item["status"] == "skipped_existing")
+    print(
+        f"已複製 {copied} 個檔案，略過 {skipped} 個（新位置已有檔案，未覆寫）。"
+        "舊檔都保留；確認新位置可用後可自行刪除。請再執行 config check。",
+        file=stderr,
+    )
+
+
 def _parse_run_arguments(arguments: list[str]) -> tuple[str | None, str | None]:
     output_dir: str | None = None
     confirmed_plan_id: str | None = None
@@ -385,12 +414,15 @@ def _write_usage_error(stdout: TextIO, stderr: TextIO) -> int:
                 "path": "$command",
                 "message": (
                     "用法：commute_analyzer.py capabilities | config path | "
-                    "config check | plan [--config PATH] | run"
+                    "config check | config migrate | plan [--config PATH] | run"
                 ),
             },
         },
     )
-    print("請指定 capabilities、config path、config check、plan 或 run。", file=stderr)
+    print(
+        "請指定 capabilities、config path、config check、config migrate、plan 或 run。",
+        file=stderr,
+    )
     return 2
 
 
