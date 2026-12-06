@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Command1264/agent-skills/google-routes/error-v1.schema.json",
+  "title": "google-routes error envelope v1",
+  "description": "Written to stdout with exit code 2 by every command. schema_version is the error envelope's own version and stays \"1\" for query v1 and v2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "error"],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "path": {"type": "string", "pattern": "^[$]"},
+        "message": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

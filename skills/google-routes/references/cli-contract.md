@@ -54,6 +54,24 @@ Google 依 proto3 JSON 規則省略值為 0 的欄位；route 或 leg 缺少 `di
 每筆結果保留 `request_id`。兩個 profile 都不含 polyline、steps、viewport、route token、
 完整地址或完整 provider response。
 
+## Error envelope
+
+exit `2` 時 stdout 是一個遵循 [`../schemas/error-v1.schema.json`](../schemas/error-v1.schema.json)
+的 error envelope：`{"schema_version": "1", "error": {"code", "message", "path"?}}`。`schema_version`
+是 error envelope 自己的版本，query v1 與 v2 都是 `"1"`。`path` 是 JSON path（`$` 開頭），
+`usage_error` 沒有 `path`。`message` 是給人看的繁體中文，不含 API key、地址或 provider 回應。
+
+| `code` | 情況 |
+| --- | --- |
+| `usage_error` | 命令不是 `capabilities`、`credentials path`／`check`／`set` 或 `query` |
+| `invalid_input` | stdin 不是 UTF-8 JSON，或 envelope 不符合 query schema |
+| `credential_file_not_found`、`credential_file_invalid`、`credential_file_not_regular`、`credential_file_permissions_unsafe`、`credential_file_too_large` | secret file 缺少或不安全，見 [`credentials.md`](credentials.md) |
+| `credential_interactive_required`、`credential_update_failed` | `credentials set` 無法在互動式終端建立或更新檔案 |
+| `legacy_api_key_environment_variable` | 仍設定已停用的 `GOOGLE_MAPS_API_KEY` |
+
+單筆 route 的錯誤不使用 error envelope，而是在 result envelope 的該筆結果中以 `status: "error"`
+回報。
+
 ## Exit codes
 
 | Code | 意義 |
