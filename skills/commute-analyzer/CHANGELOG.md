@@ -39,6 +39,8 @@
   `INVALID_INPUT`，重複 company id 的 path 也錯寫成 `$.companies[i].id`（#72）。
 - 回程出發時間必須晚於去程；config 與 plan request 都會檢查（#72）。
 
+- 文件：SKILL.md 與 `cli-contract.md` 定義 plan「過期」（`PLAN_EXPIRED`）、說明沒有失敗但有 degraded 時整體也是 `partial_success`、固定 `utc_offset` 不處理日光節約時間，並整理各版本號的意義。重新 plan 後需對新 `plan_id` 重新確認。eval 6 改為 `config migrate` 流程，新增 4 個 evals（#75）。
+
 ### Fixed
 
 - 報告檔名改為 `<UTC 時間>-<plan_id 前 12 碼>`，同一秒重跑再加 `-2`、`-3`，以 `O_EXCL` 建立。原本用

@@ -30,6 +30,9 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    - 兩種情況都不得自行建立、改寫或遷移私人 config。只有使用者明確要求代為建立時，才寫到
      `default_path`，不寫進 repository 或 Skill 目錄，寫完再執行 `config check`。
    - config 的 `utc_offset` 與去程、回程出發時間要問使用者，不得從系統時區或常見上下班時間推斷。
+   - `utc_offset` 是固定值，不處理日光節約時間。使用者所在地有日光節約時間，且取樣日期跨越
+     切換日時，告訴使用者切換日之後的樣本會差一小時，請使用者把日期分成切換日前後兩段，各自用
+     正確的 offset 執行。
 3. 新設定優先採 [`schemas/config-v2.schema.json`](schemas/config-v2.schema.json)：在 `locations` 保存
    可重用且用途不限的 Named Locations。每個地點使用唯一 id、非地址 label，以及 address 或 place ID。
    既有 config v1 可繼續搭配 request v1 使用；程式只在記憶體中轉換，不改寫私人檔案。
@@ -47,7 +50,10 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    request、模式、推定 SKU、本機 QPM 與 `estimated_duration` 的預估執行時間（最短到最長）。提醒
    使用者在 Google Cloud Console 確認實際 quota；本機 QPM 與 SKU 分類不是帳單保證。
 7. request 數大於 `confirmation_threshold`（預設 20）時，取得使用者對同一個完整 `plan_id` 的明確
-   確認；plan 有任何變更或過期都重新執行 `plan`。門檻以下仍先顯示預覽。
+   確認；plan 有任何變更或過期都重新執行 `plan`，並對新的 `plan_id` 重新取得確認（`plan_id`
+   含建立時間，每次都不同，之前的確認不能沿用）。門檻以下仍先顯示預覽。
+   - 「過期」指 plan 內任一樣本的 `departure_time` 已不晚於現在；`run` 以 `PLAN_EXPIRED` 拒絕。
+     plan 本身沒有其他有效期限。
    - 門檻只能調低（plan request 可設 1–20），不得為了省略確認而提高；超過 20 會被拒絕。
    - 一個 plan 最多 1000 筆 request，超過回 `PLAN_TOO_LARGE`，請使用者減少 Journeys、週數、
      星期或交通方式，不要拆成多個 plan 繞過。
@@ -62,6 +68,8 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
 9. 檢查 exit code 與 JSON `status`。exit `5` 代表已呼叫付費 API 之後才失敗，可能已計費：
    把錯誤代碼告訴使用者，不要直接重跑同一個 plan。只有完整成功的 `TWO_WHEELER` 必要樣本可參與 Journey ranking；
    degraded／fallback 或失敗會排除該 Journey。DRIVE 不完整只標示補充資料不完整。
+   沒有失敗、但有樣本是 degraded 時，整體 `status` 也是 `partial_success`（exit `3`），不得
+   報告為完整成功。
 10. 回報 JSON 與繁體中文 Markdown 的去程、回程、每日來回、每週與四週估算；多站結果逐段顯示
     labels 與時間。說明這是未來預測，不是歷史實際通勤紀錄。
 

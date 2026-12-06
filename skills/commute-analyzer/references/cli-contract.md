@@ -4,6 +4,20 @@ CLI 使用 Python 3.11+、UTF-8 JSON 與 stdin/stdout。stdout 永遠只有一�
 使用標準 JSON escape，避免 Windows native pipe 與 Console code page 不一致時破壞 JSON；解析後仍為
 原始 Unicode 文字。人類可讀診斷只寫 stderr。`commute-analyzer` 不讀取或傳遞 Google API key。
 
+## 版本
+
+各版本號彼此獨立，`capabilities` 會全部列出：
+
+| 版本 | 目前值 | 何時改變 |
+| --- | --- | --- |
+| `skill_version` | `2.2.0` | 每次發布有變更時，見 `CHANGELOG.md` |
+| `cli_contract_version` | `2.0.0` | 命令、參數、exit code 或錯誤碼不相容改變時升 major |
+| config／plan request schema | `1`、`2` | 檔案格式改變時新增版本，`capabilities` 列出仍接受的版本 |
+| plan／result schema | `2` | 同上；plan v1 已不接受，需重新執行 `plan` |
+| `analysis_contract_version`（result 內） | `2.0.0` | 統計方法或 result 欄位意義改變時 |
+
+`required_google_routes` 是另一個軸：它描述需要的 google-routes 能力，不是本 Skill 的版本。
+
 ## `capabilities`
 
 完全離線，exit `0`。分開回報 config、plan request、plan 與 result 支援版本，並聲明要求
@@ -70,7 +84,8 @@ labels 與本機 QPM；不顯示 address 或 Place ID。本機 QPM 不是 Google
 
 ## `run [--confirm-plan-id ID] [--output-dir PATH]`
 
-stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency discovery、credential、API request 與
+stdin 必須是未修改、未過期的 plan v2。「過期」指任一樣本的 `departure_time` 不晚於執行當下，
+回 `PLAN_EXPIRED`；plan 沒有其他有效期限。plan v1 會在 dependency discovery、credential、API request 與
 輸出寫入前以 `LEGACY_PLAN_REQUIRES_REGENERATION` 拒絕。request 數大於
 `confirmation_threshold` 時，`--confirm-plan-id` 必須等於完整 `plan_id`。
 
@@ -98,6 +113,9 @@ google-routes 2.2.0 以上（capabilities 含 `unconfirmed_request_limit: 20`）
    分別四捨五入時，最壞誤差是每段 0.5 再加 0.5。
 6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。報告
    每次 `run` 都用新檔名，不覆寫；result 的 `dependency_path` 位於使用者主目錄下時以 `~` 開頭。
+
+整體 `status`：全部樣本 `success` 時為 `success`；全部 `error` 時為 `failure`；其餘（包括沒有失敗、
+但有樣本 `degraded`）都是 `partial_success`。result 沒有整體 `degraded` 狀態。
 
 只有 `success` 樣本計入完整性與統計；`degraded`／fallback 保留但不算必要成功。`TWO_WHEELER` 全部必要
 樣本成功的 Journey 才參與排名；未要求機車時 ranking 為空。多週結果先除以取樣週數，再乘四產生

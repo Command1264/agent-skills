@@ -1,10 +1,13 @@
 # 真實 API smoke test
 
 這項測試會產生付費 API request，只在首次發布、HTTP adapter、認證、field mask、
-response parser 或 Google contract 變更時執行。
+response parser 或 Google contract 變更時，由維護者執行。一般查詢使用 `query`，不使用 smoke runner。
 
-1. 在 repository 外建立私人 query JSON，最多兩筆，且每個 mode 最多一筆；使用不含
-   地址或人名的 `request_id`。
+停止條件：輸入超過兩筆、同一 mode 超過一筆，或使用者沒有明確同意執行付費 smoke。runner 沒有
+`--confirm-billable-smoke` 時會拒絕執行；Agent 不得在使用者同意前代為加上這個 flag。
+
+1. 在 repository 外建立私人 query JSON，含一筆 `TWO_WHEELER` 與一筆 `DRIVE`；`request_id`
+   同樣使用不含地址或人名的代號。不要把輸入檔或輸出加入 Git。
 2. 執行 `python scripts/google_routes.py credentials check`，確認 secret file 有效且舊
    `GOOGLE_MAPS_API_KEY` 已移除。不要把 key 寫進命令歷史、文件或 smoke 輸入。
 3. 執行：
