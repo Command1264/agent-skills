@@ -286,6 +286,7 @@ def run_cli(
                 output_dir=Path(output_argument) if output_argument else private_paths["reports"],
                 ledger_path=private_paths["ledger"],
                 now=effective_now,
+                home=effective_home,
             )
         except InputError as error:
             return _write_billed_error(error, stdout, stderr)
@@ -309,6 +310,7 @@ def _finish_paid_run(
     output_dir: Path,
     ledger_path: Path,
     now: datetime,
+    home: Path,
 ) -> dict[str, object]:
     """Record usage first; everything after google-routes may already be billed."""
     route_result: object = None
@@ -324,7 +326,7 @@ def _finish_paid_run(
             "google-routes query 中途失敗，未回傳可分析結果",
             "$dependency",
         )
-    analysis = analyze_route_results(plan, route_result, now=now)
+    analysis = analyze_route_results(plan, route_result, now=now, home=home)
     outputs = write_private_outputs(analysis, plan, output_dir=output_dir, now=now)
     outputs["usage_ledger"] = str(ledger_path.resolve())
     return {**analysis, "outputs": outputs}

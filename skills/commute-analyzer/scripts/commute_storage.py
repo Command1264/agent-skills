@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping, TextIO
 
@@ -249,15 +250,23 @@ def write_private_outputs(
     now: datetime,
 ) -> dict[str, str]:
     try:
-        output_dir.mkdir(parents=True, exist_ok=True)
+        _make_private_dir(output_dir)
         report_id = str(plan["plan_id"]).split(":", 1)[-1][:12]
-        stem = f"{now.date().isoformat()}-{report_id}"
-        json_path = output_dir / f"{stem}.json"
-        markdown_path = output_dir / f"{stem}.md"
-        with json_path.open("w", encoding="utf-8", newline="\n") as stream:
-            json.dump(analysis, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-        markdown_path.write_text(_render_markdown(analysis), encoding="utf-8", newline="\n")
+        # One report per run: a rerun of the same plan adds a ledger line, so it must
+        # not replace the earlier report.
+        base = f"{now.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}-{report_id}"
+        suffix = 1
+        while True:
+            stem = base if suffix == 1 else f"{base}-{suffix}"
+            json_path = output_dir / f"{stem}.json"
+            markdown_path = output_dir / f"{stem}.md"
+            if not json_path.exists() and not markdown_path.exists():
+                break
+            suffix += 1
+        _write_private_file(
+            json_path, json.dumps(analysis, ensure_ascii=False, indent=2) + "\n"
+        )
+        _write_private_file(markdown_path, _render_markdown(analysis))
     except OSError as error:
         raise InputError(
             "PRIVATE_OUTPUT_FAILED",
@@ -312,15 +321,41 @@ def append_usage_ledger(
         "estimated_sku_requests": preview["estimated_sku_requests"],
     }
     try:
-        ledger_path.parent.mkdir(parents=True, exist_ok=True)
-        with ledger_path.open("a", encoding="utf-8", newline="\n") as stream:
-            stream.write(json.dumps(ledger_entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+        _make_private_dir(ledger_path.parent)
+        line = json.dumps(ledger_entry, ensure_ascii=False, separators=(",", ":")) + "\n"
+        descriptor = os.open(ledger_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(line)
+        _restrict_to_owner(ledger_path, 0o600)
     except OSError as error:
         raise InputError(
             "PRIVATE_OUTPUT_FAILED",
             "無法寫入 usage ledger",
             "$outputs.usage_ledger",
         ) from error
+
+
+def _make_private_dir(path: Path) -> None:
+    """Create path; on POSIX the folders created here are owner-only (0700)."""
+    missing = [item for item in (path, *path.parents) if not item.exists()]
+    path.mkdir(parents=True, exist_ok=True)
+    for item in missing:
+        _restrict_to_owner(item, 0o700)
+
+
+def _write_private_file(path: Path, text: str) -> None:
+    # O_EXCL: never replace an existing report. 0600 on POSIX; ignored on Windows.
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+        stream.write(text)
+    _restrict_to_owner(path, 0o600)
+
+
+def _restrict_to_owner(path: Path, mode: int) -> None:
+    # Creation modes are reduced by umask but never widened; chmod makes them exact
+    # and also tightens a ledger created by an older version.
+    if os.name != "nt":
+        os.chmod(path, mode)
 
 
 def _render_markdown(analysis: Mapping[str, object]) -> str:

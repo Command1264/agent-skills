@@ -50,7 +50,12 @@ PowerShell 讀到另一份檔案，`config migrate` 由同一個 Python 執行�
   不得寫入 commute config、plan、報告、ledger、subprocess argument 或 environment。
 - JSON／Markdown 報告：只保存 label、日期、秒數、狀態、統計與去識別錯誤；不保存完整位置。
   Markdown 顯示會轉義自訂 label，避免將內容解讀為外部圖片、連結或額外段落。
+  每次 `run` 產生新檔 `<UTC 時間 YYYYMMDDTHHMMSSZ>-<plan_id 前 12 碼>.json／.md`，同一秒重跑時
+  加上 `-2`、`-3`，不覆寫先前報告。`dependency_path` 位於使用者主目錄下時寫成 `~` 開頭，不含
+  作業系統使用者名稱。
 - `usage.jsonl`：append-only，每行只記錄 plan ID、時間、request／retry 數、模式與 SKU 計數。
 - provider raw response：只在程序記憶體中由 `google-routes` 正規化，不由本 Skill 持久化。
+- 檔案權限：macOS／Linux 上報告與 `usage.jsonl` 為 `0600`，本 Skill 建立的資料夾為 `0700`；
+  舊版建立、權限較寬的 ledger 會在下次寫入時收緊。Windows 沿用使用者設定檔資料夾的 ACL。
 
 plan 與報告均屬私人產物。若要分享，先人工檢查 Journey 與 Point labels 是否仍能識別個人。

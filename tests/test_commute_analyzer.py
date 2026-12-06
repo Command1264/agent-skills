@@ -3106,5 +3106,105 @@ class ConfigMigrateTests(unittest.TestCase):
         self.assertIn("只有 Windows", stderr)
 
 
+class Issue73ReportPrivacyTests(unittest.TestCase):
+    NOW = datetime(2099, 1, 1, 12, 0, 5, tzinfo=timezone.utc)
+    EXAMPLES = ROOT / "skills" / "commute-analyzer" / "examples"
+
+    def _example(self) -> tuple[dict[str, object], dict[str, object]]:
+        plan = json.loads((self.EXAMPLES / "plan-v2.json").read_text(encoding="utf-8"))
+        analysis = json.loads((self.EXAMPLES / "result-v2.json").read_text(encoding="utf-8"))
+        del analysis["outputs"]
+        return plan, analysis
+
+    def test_rerun_in_the_same_second_keeps_the_earlier_report(self) -> None:
+        plan, analysis = self._example()
+        with tempfile.TemporaryDirectory() as temporary:
+            output_dir = Path(temporary)
+            first = commute_analyzer.write_private_outputs(
+                analysis, plan, output_dir=output_dir, now=self.NOW
+            )
+            first_text = Path(first["json_report"]).read_text(encoding="utf-8")
+            changed = {**analysis, "status": "failure"}
+            second = commute_analyzer.write_private_outputs(
+                changed, plan, output_dir=output_dir, now=self.NOW
+            )
+
+            self.assertNotEqual(first["json_report"], second["json_report"])
+            self.assertNotEqual(first["markdown_report"], second["markdown_report"])
+            self.assertEqual(Path(first["json_report"]).read_text(encoding="utf-8"), first_text)
+            self.assertTrue(Path(first["json_report"]).name.startswith("20990101T120005Z-"))
+            self.assertTrue(Path(second["json_report"]).stem.endswith("-2"))
+            self.assertEqual(len(list(output_dir.iterdir())), 4)
+
+    def test_dependency_path_under_home_is_written_without_the_user_folder(self) -> None:
+        home = Path(tempfile.gettempdir()) / "example-user"
+        dependency = itinerary_dependency()
+        dependency["path"] = str(home / ".agents" / "skills" / "google-routes")
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"},
+            private_config(),
+            dependency,
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+
+        analysis = commute_analyzer.analyze_route_results(
+            plan, route_result_for_plan(plan), now=self.NOW, home=home
+        )
+
+        self.assertEqual(
+            analysis["dependency_path"],
+            str(Path("~") / ".agents" / "skills" / "google-routes"),
+        )
+        self.assertNotIn("example-user", json.dumps(analysis))
+
+    def test_dependency_path_outside_home_is_unchanged(self) -> None:
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"},
+            private_config(),
+            itinerary_dependency(),
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+
+        analysis = commute_analyzer.analyze_route_results(
+            plan, route_result_for_plan(plan), now=self.NOW, home=Path("/home/example")
+        )
+
+        self.assertEqual(analysis["dependency_path"], "/opt/skills/google-routes")
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits; Windows uses profile ACLs")
+    def test_reports_ledger_and_created_folders_are_owner_only(self) -> None:
+        plan, analysis = self._example()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output_dir = root / "data" / "reports"
+            ledger = root / "data" / "usage.jsonl"
+            outputs = commute_analyzer.write_private_outputs(
+                analysis, plan, output_dir=output_dir, now=self.NOW
+            )
+            commute_analyzer.append_usage_ledger(plan, None, ledger_path=ledger, now=self.NOW)
+
+            def mode(path: Path) -> int:
+                return path.stat().st_mode & 0o777
+
+            self.assertEqual(mode(Path(outputs["json_report"])), 0o600)
+            self.assertEqual(mode(Path(outputs["markdown_report"])), 0o600)
+            self.assertEqual(mode(ledger), 0o600)
+            self.assertEqual(mode(output_dir), 0o700)
+            self.assertEqual(mode(root / "data"), 0o700)
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits; Windows uses profile ACLs")
+    def test_existing_open_ledger_is_tightened(self) -> None:
+        plan, _ = self._example()
+        with tempfile.TemporaryDirectory() as temporary:
+            ledger = Path(temporary) / "usage.jsonl"
+            ledger.write_text("", encoding="utf-8")
+            ledger.chmod(0o644)
+
+            commute_analyzer.append_usage_ledger(plan, None, ledger_path=ledger, now=self.NOW)
+
+            self.assertEqual(ledger.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(len(ledger.read_text(encoding="utf-8").splitlines()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

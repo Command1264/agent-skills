@@ -41,6 +41,12 @@
 
 ### Fixed
 
+- 報告檔名改為 `<UTC 時間>-<plan_id 前 12 碼>`，同一秒重跑再加 `-2`、`-3`，以 `O_EXCL` 建立。原本用
+  UTC 日期，同一天重跑會覆寫報告，ledger 卻多一筆，報告與用量對不起來（#73）。
+- result 與 JSON 報告的 `dependency_path` 位於使用者主目錄下時改寫成 `~` 開頭，不再含作業系統使用者
+  名稱（#73）。
+- macOS／Linux 上報告與 `usage.jsonl` 改為 `0600`，本 Skill 建立的資料夾為 `0700`；既有 ledger 在
+  下次寫入時收緊（#73）。
 - config 改以 UTF-8（可含 BOM）讀取；非 UTF-8 檔案原本會崩潰，現在回 `INVALID_CONFIG` 並說明要另存
   為 UTF-8，JSON 錯誤附行列號（#72）。
 - v1 config 的 label 長度與 home／company 同名改在 config 驗證時檢查；原本 `config check` 判有效，

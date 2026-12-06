@@ -96,7 +96,8 @@ google-routes 2.2.0 以上（capabilities 含 `unconfirmed_request_limit: 20`）
    `DEPENDENCY_LEG_MISMATCH`、`UNKNOWN_ROUTE_STATUS`），其他樣本照常分析。路線總距離與總時間和
    各段加總的差不超過段數 × 1（公尺或秒）時接受：Google 沒有保證兩者完全相等，各段與總計
    分別四捨五入時，最壞誤差是每段 0.5 再加 0.5。
-6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。
+6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。報告
+   每次 `run` 都用新檔名，不覆寫；result 的 `dependency_path` 位於使用者主目錄下時以 `~` 開頭。
 
 只有 `success` 樣本計入完整性與統計；`degraded`／fallback 保留但不算必要成功。`TWO_WHEELER` 全部必要
 樣本成功的 Journey 才參與排名；未要求機車時 ranking 為空。多週結果先除以取樣週數，再乘四產生
