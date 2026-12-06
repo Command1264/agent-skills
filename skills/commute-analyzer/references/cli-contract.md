@@ -21,6 +21,13 @@ Windows 舊 AppData 遷移提示，不讀取設定內容。解析優先序為 `C
 `schema_migration` metadata。v1 仍可使用；`recommended: true` 只表示建議人工遷移，程式不會改寫、
 複製或搬移私人設定。找不到檔案或內容無效時 exit `2`。
 
+config 檔以 UTF-8 讀取，可含 BOM；不是 UTF-8 或不是有效 JSON（訊息附行列號）時回 `INVALID_CONFIG`。
+config 內容的錯誤一律回 `INVALID_CONFIG`，`path` 以 `$config` 開頭；plan request 的錯誤回
+`INVALID_INPUT`，`path` 以 `$` 開頭。v1 config 的 label 長度（`LEGACY_POINT_LABEL_INCOMPATIBLE`）與
+home／company 同名（`DUPLICATE_POINT_LABEL`）也在這裡檢查，`config check` 與 `plan` 的結果一致。
+回程出發時間必須晚於去程（兩者在同一天取樣）；config 違反時回 `INVALID_CONFIG`，plan request 覆寫後
+違反時 `plan` 回 `INVALID_INPUT`、`$.return_departure_time`。
+
 ## `plan [--config PATH]`
 
 stdin 必須是 `plan-request-v1` 或 `plan-request-v2`，且與 config 使用相同 schema version：
@@ -51,6 +58,9 @@ labels 與本機 QPM；不顯示 address 或 Place ID。本機 QPM 不是 Google
 stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency discovery、credential、API request 與
 輸出寫入前以 `LEGACY_PLAN_REQUIRES_REGENERATION` 拒絕。request 數大於
 `confirmation_threshold` 時，`--confirm-plan-id` 必須等於完整 `plan_id`。
+
+`--output-dir` 位於公開 repository（含 `.git` 的上層 repository）或 Skill 目錄內時，在讀取 plan
+與呼叫任何 dependency 之前以 `PRIVATE_OUTPUT_REQUIRED`、`$command.output_dir` 拒絕。
 
 `confirmation_threshold` 預設 20，plan request 只能設 1–20（只能調低）；超過時 exit `2`、
 `INVALID_INPUT`。plan 超過 1000 筆 request 時，`plan` 與 `run` 都以 `PLAN_TOO_LARGE` 拒絕。

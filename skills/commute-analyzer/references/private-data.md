@@ -9,7 +9,8 @@
 | Linux | `${XDG_CONFIG_HOME:-~/.config}/command1264-skills/commute-analyzer/config.json` | `${XDG_DATA_HOME:-~/.local/share}/command1264-skills/commute-analyzer/` |
 
 可用 `COMMUTE_ANALYZER_CONFIG` 指定 config。`--output-dir` 只改變本次 JSON 與 Markdown
-報告目錄，不改變 usage ledger 路徑。
+報告目錄，不改變 usage ledger 路徑；它不得位於公開 repository 或 Skill 目錄內，否則以
+`PRIVATE_OUTPUT_REQUIRED` 拒絕。
 
 先執行 `python scripts/commute_analyzer.py config path` 查看目前選用路徑，再執行
 `python scripts/commute_analyzer.py config check` 驗證檔案。兩者完全離線；輸出只包含路徑、

@@ -18,6 +18,7 @@ from commute_common import (
     _reject_unknown,
     _require_fields,
     _require_object,
+    _require_return_after_outbound,
     _safe_id,
     _travel_modes,
     _validate_location,
@@ -58,6 +59,9 @@ def build_plan(
     return_time = _local_time(
         normalized["return_departure_time"],
         "$.return_departure_time",
+    )
+    _require_return_after_outbound(
+        outbound_time, return_time, "$.return_departure_time", "INVALID_INPUT"
     )
     modes = _travel_modes(normalized["travel_modes"], "$.travel_modes")
     rate_limit_qpm = _bounded_int(

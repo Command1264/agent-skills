@@ -32,6 +32,20 @@
   與 `plan` 共用同一組函式；錯誤 `path` 指向第一個不一致的欄位（#58）。
 - 已不會產生的 plan v1 與 result v1 schema、範例移到 `tests/fixtures/commute-analyzer/legacy/`，不再隨 Skill
   安裝。`run` 仍以 `LEGACY_PLAN_REQUIRES_REGENERATION` 拒絕 plan v1；v1 config 與 plan request 輸入不變（#58）。
+- config 內容錯誤一律回 `INVALID_CONFIG`、`path` 以 `$config` 開頭。原本共用欄位檢查回
+  `INVALID_INPUT`，重複 company id 的 path 也錯寫成 `$.companies[i].id`（#72）。
+- 回程出發時間必須晚於去程；config 與 plan request 都會檢查（#72）。
+
+### Fixed
+
+- config 改以 UTF-8（可含 BOM）讀取；非 UTF-8 檔案原本會崩潰，現在回 `INVALID_CONFIG` 並說明要另存
+  為 UTF-8，JSON 錯誤附行列號（#72）。
+- v1 config 的 label 長度與 home／company 同名改在 config 驗證時檢查；原本 `config check` 判有效，
+  `plan` 卻拒絕（#72）。
+- `run --output-dir` 指到公開 repository 或 Skill 目錄內時，在呼叫 API 前以
+  `PRIVATE_OUTPUT_REQUIRED` 拒絕；原本會把含地點名稱的報告寫進 repository（#72）。
+- 發布 smoke 的暫存 query 改放私人資料目錄的 `smoke/`，並在每次執行前清除上次被中止時留下的檔案；
+  原本留在系統 `%TEMP%`（#72）。
 
 ## [2.1.0] - 2026-12-06
 

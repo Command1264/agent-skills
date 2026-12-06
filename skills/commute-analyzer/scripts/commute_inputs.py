@@ -13,6 +13,7 @@ from commute_common import (
     _reject_unknown,
     _require_fields,
     _require_object,
+    _require_return_after_outbound,
     _safe_id,
     _validate_location,
 )
@@ -220,8 +221,12 @@ def _validate_v2_config(config: Mapping[str, object]) -> dict[str, object]:
     config_return_time = _nonempty_string(
         config["return_departure_time"], "$config.return_departure_time"
     )
-    _local_time(config_outbound_time, "$config.outbound_departure_time")
-    _local_time(config_return_time, "$config.return_departure_time")
+    _require_return_after_outbound(
+        _local_time(config_outbound_time, "$config.outbound_departure_time"),
+        _local_time(config_return_time, "$config.return_departure_time"),
+        "$config.return_departure_time",
+        "INVALID_CONFIG",
+    )
     return {
         "schema_version": "2",
         "utc_offset": utc_offset,
@@ -291,11 +296,17 @@ def _resolve_points(
 
 
 def _validate_config(value: object) -> dict[str, object]:
-    config = _require_object(value, "$config")
-    if config.get("schema_version") == "1":
-        return _validate_v1_config(config)
-    if config.get("schema_version") == "2":
-        return _validate_v2_config(config)
+    try:
+        config = _require_object(value, "$config")
+        if config.get("schema_version") == "1":
+            return _validate_v1_config(config)
+        if config.get("schema_version") == "2":
+            return _validate_v2_config(config)
+    except InputError as error:
+        # Shared field parsers only know INVALID_INPUT; inside config it is a config error.
+        if error.code == "INVALID_INPUT" and error.path.startswith("$config"):
+            raise InputError("INVALID_CONFIG", error.message, error.path) from error
+        raise
     raise InputError(
         "INVALID_CONFIG",
         "schema_version 必須是 1 或 2",

@@ -17,6 +17,7 @@ from typing import Callable, Mapping, TextIO
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPT_DIR.parent
+SMOKE_QUERY_PREFIX = "commute-smoke-"
 COMMUTE_MODULE_PATH = SCRIPT_DIR / "commute_analyzer.py"
 SMOKE_MODES = ("TWO_WHEELER", "DRIVE")
 
@@ -79,7 +80,7 @@ def run(
         )
 
     input_path = arguments.input.resolve()
-    if _is_within(input_path, _public_source_boundary()):
+    if commute_analyzer.is_within(input_path, commute_analyzer.public_source_boundary()):
         return _write_error(
             "PRIVATE_PLAN_REQUIRED",
             "execution plan 必須保存在公開 repository 或 Skill 目錄外",
@@ -140,6 +141,10 @@ def run(
         )
         smoke_stdout, smoke_exit = _execute_private_query(
             query,
+            temp_dir=commute_analyzer.default_private_paths(
+                platform_name=sys.platform, environ=environment, home=effective_home
+            )["data"]
+            / "smoke",
             dependency_path=dependency_path,
             environment=environment,
             smoke_runner=smoke_runner,
@@ -221,17 +226,27 @@ def _build_smoke_query(plan: Mapping[str, object]) -> dict[str, object]:
 def _execute_private_query(
     query: Mapping[str, object],
     *,
+    temp_dir: Path,
     dependency_path: Path,
     environment: dict[str, str],
     smoke_runner: DependencySmokeRunner,
 ) -> tuple[str, int]:
+    """Write the address-bearing query under the private data folder, not %TEMP%.
+
+    A killed run can skip the finally block, so leftovers from earlier runs are
+    removed first.
+    """
     query_path: Path | None = None
     try:
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        for leftover in temp_dir.glob(f"{SMOKE_QUERY_PREFIX}*.json"):
+            leftover.unlink(missing_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
             suffix=".json",
-            prefix="commute-smoke-",
+            prefix=SMOKE_QUERY_PREFIX,
+            dir=temp_dir,
             delete=False,
         ) as stream:
             json.dump(query, stream, ensure_ascii=False, separators=(",", ":"))
@@ -334,21 +349,6 @@ def _run_dependency_smoke(
         check=False,
     )
     return process.returncode, process.stdout, process.stderr
-
-
-def _is_within(path: Path, directory: Path) -> bool:
-    try:
-        path.relative_to(directory.resolve())
-        return True
-    except ValueError:
-        return False
-
-
-def _public_source_boundary() -> Path:
-    repository_candidate = SKILL_DIR.parent.parent
-    if (repository_candidate / ".git").exists():
-        return repository_candidate
-    return SKILL_DIR
 
 
 def _write_error(

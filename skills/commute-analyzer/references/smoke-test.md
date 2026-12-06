@@ -7,7 +7,8 @@ provider contract 改變後使用。一般通勤分析仍使用 `plan` → 確�
 
 runner 先離線驗證不可變 execution plan、目前解析到的 `google-routes` path 與 capabilities，
 再從 plan 固定選取第一筆 `TWO_WHEELER` 與第一筆 `DRIVE` 樣本。它把兩筆私人 query 暫存在
-作業系統 temp directory，委派給 `google-routes` 的發布 smoke runner，完成後刪除暫存檔。
+私人資料目錄的 `smoke/` 子目錄（與報告同一個 data 目錄），委派給 `google-routes` 的發布 smoke runner，完成後刪除暫存檔。執行被強制中止時
+暫存檔可能留下；下次執行會先刪除該目錄中的 `commute-smoke-*.json`。
 
 每個模式都關閉重試，因此程式硬上限為兩次實際 HTTP request。這兩筆不足以形成完整的
 早晚通勤樣本集合；runner 不產生通勤排名、報告或 usage ledger，也不宣稱驗證正式統計結果。

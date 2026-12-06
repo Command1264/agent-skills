@@ -14,6 +14,34 @@ from commute_common import (
 )
 
 
+SKILL_DIR = Path(__file__).resolve().parents[1]
+
+
+def public_source_boundary() -> Path:
+    """The public repository holding this Skill, or the Skill folder when installed."""
+    repository_candidate = SKILL_DIR.parent.parent
+    if (repository_candidate / ".git").exists():
+        return repository_candidate
+    return SKILL_DIR
+
+
+def is_within(path: Path, directory: Path) -> bool:
+    try:
+        path.resolve().relative_to(directory.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def require_private_output_dir(output_dir: Path) -> None:
+    if is_within(output_dir, public_source_boundary()):
+        raise InputError(
+            "PRIVATE_OUTPUT_REQUIRED",
+            "--output-dir 必須在公開 repository 與 Skill 目錄外；報告含有地點名稱與通勤結果",
+            "$command.output_dir",
+        )
+
+
 def default_private_paths(
     *, platform_name: str, environ: Mapping[str, str], home: Path
 ) -> dict[str, Path]:

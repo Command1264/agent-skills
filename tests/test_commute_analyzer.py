@@ -2785,5 +2785,169 @@ class ExampleTests(unittest.TestCase):
         self.assertNotIn('"location"', serialized)
 
 
+class Issue72InputSafetyTests(unittest.TestCase):
+    NOW = datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+    def _config_check(self, raw: bytes) -> tuple[int, dict[str, object]]:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "config.json"
+            path.write_bytes(raw)
+            stdout = io.StringIO()
+            exit_code = commute_analyzer.run_cli(
+                ["config", "check"],
+                stdin=io.StringIO(""),
+                stdout=stdout,
+                stderr=io.StringIO(),
+                environ={"COMMUTE_ANALYZER_CONFIG": str(path)},
+                home=Path(temporary),
+                platform_name="linux",
+            )
+        return exit_code, json.loads(stdout.getvalue())
+
+    def _plan_error(self, request: dict[str, object], config: dict[str, object]):
+        with self.assertRaises(commute_analyzer.InputError) as context:
+            commute_analyzer.build_plan(
+                request, config, itinerary_dependency(), now=self.NOW
+            )
+        return context.exception
+
+    def _config_error(self, config: dict[str, object]):
+        with self.assertRaises(commute_analyzer.InputError) as context:
+            commute_analyzer._validate_config(config)
+        return context.exception
+
+    def test_config_with_bom_is_read(self) -> None:
+        raw = json.dumps(private_config(), ensure_ascii=False).encode("utf-8-sig")
+
+        exit_code, output = self._config_check(raw)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output["config"]["content_schema_version"], "1")
+
+    def test_non_utf8_config_is_an_actionable_config_error(self) -> None:
+        raw = json.dumps(private_config(), ensure_ascii=False).encode("cp950")
+
+        exit_code, output = self._config_check(raw)
+
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(output["error"]["code"], "INVALID_CONFIG")
+        self.assertIn("UTF-8", output["error"]["message"])
+
+    def test_invalid_json_config_reports_line_and_column(self) -> None:
+        exit_code, output = self._config_check(b'{\n  "schema_version": "1",\n}')
+
+        self.assertEqual(exit_code, 2)
+        self.assertRegex(output["error"]["message"], r"第 \d+ 行第 \d+ 欄")
+
+    def test_config_check_rejects_what_plan_rejects(self) -> None:
+        long_home = private_config()
+        long_home["home"]["label"] = "住" * 81
+        long_company = private_config()
+        long_company["companies"][0]["name"] = "司" * 81
+        same_label = private_config()
+        same_label["companies"][0]["name"] = "home"
+        cases = (
+            (long_home, "LEGACY_POINT_LABEL_INCOMPATIBLE", "$config.home.label"),
+            (long_company, "LEGACY_POINT_LABEL_INCOMPATIBLE", "$config.companies[0].name"),
+            (same_label, "DUPLICATE_POINT_LABEL", "$config.companies[0].name"),
+        )
+        for config, code, path in cases:
+            with self.subTest(path=path, code=code):
+                checked = self._config_error(config)
+                planned = self._plan_error({"schema_version": "1"}, config)
+                self.assertEqual((checked.code, checked.path), (code, path))
+                self.assertEqual((planned.code, planned.path), (code, path))
+
+    def test_config_errors_use_config_code_and_config_path(self) -> None:
+        duplicate = private_config()
+        duplicate["companies"].append(dict(duplicate["companies"][0]))
+        bad_id = private_config()
+        bad_id["companies"][0]["id"] = "has space"
+        bad_offset = private_config()
+        bad_offset["utc_offset"] = "UTC+8"
+        cases = (
+            (duplicate, "$config.companies[1].id"),
+            (bad_id, "$config.companies[0].id"),
+            (bad_offset, "$config.utc_offset"),
+        )
+        for config, path in cases:
+            with self.subTest(path=path):
+                error = self._config_error(config)
+                self.assertEqual((error.code, error.path), ("INVALID_CONFIG", path))
+
+    def test_request_errors_keep_input_code(self) -> None:
+        error = self._plan_error(
+            {
+                "schema_version": "1",
+                "additional_companies": [
+                    {"id": "has space", "name": "x", "location": {"address": "示例"}}
+                ],
+            },
+            private_config(),
+        )
+
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_INPUT", "$.additional_companies[0].id")
+        )
+
+    def test_return_must_depart_after_outbound(self) -> None:
+        v1_config = private_config()
+        v1_config["evening_departure_time"] = "08:00"
+        error = self._config_error(v1_config)
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_CONFIG", "$config.evening_departure_time")
+        )
+
+        v2_config = json.loads(
+            (ROOT / "skills" / "commute-analyzer" / "examples" / "config-v2.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        v2_config["return_departure_time"] = v2_config["outbound_departure_time"]
+        error = self._config_error(v2_config)
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_CONFIG", "$config.return_departure_time")
+        )
+
+        error = self._plan_error(
+            {"schema_version": "1", "evening_departure_time": "07:00"}, private_config()
+        )
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_INPUT", "$.return_departure_time")
+        )
+
+    def test_output_dir_inside_public_repository_is_refused_before_any_call(self) -> None:
+        calls: list[str] = []
+
+        def dependency_runner(*args: object) -> tuple[int, str, str]:
+            calls.append("called")
+            return 0, "{}", ""
+
+        for output_dir in (
+            ROOT / "private-reports",
+            ROOT / "skills" / "commute-analyzer" / "reports",
+        ):
+            with self.subTest(output_dir=output_dir):
+                stdout = io.StringIO()
+                exit_code = commute_analyzer.run_cli(
+                    ["run", "--output-dir", str(output_dir)],
+                    stdin=io.StringIO("{}"),
+                    stdout=stdout,
+                    stderr=io.StringIO(),
+                    environ={},
+                    cwd=ROOT,
+                    home=ROOT / "never-used-home",
+                    platform_name="linux",
+                    now=self.NOW,
+                    dependency_runner=dependency_runner,
+                )
+                self.assertEqual(exit_code, 2)
+                self.assertEqual(
+                    json.loads(stdout.getvalue())["error"]["code"], "PRIVATE_OUTPUT_REQUIRED"
+                )
+                self.assertFalse(output_dir.exists())
+        self.assertEqual(calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
