@@ -17,10 +17,32 @@ from typing import Any, Callable, Mapping, Protocol, TextIO
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-import google_routes_credentials
+
+MINIMUM_PYTHON = (3, 11)
 
 
-SKILL_VERSION = "2.1.1"
+def _unsupported_python_message(version_info: tuple[int, ...]) -> str | None:
+    """Explain an old interpreter before a later import fails with a bare traceback."""
+    if tuple(version_info[:2]) >= MINIMUM_PYTHON:
+        return None
+    found = ".".join(str(part) for part in version_info[:3])
+    return (
+        f"python_version_unsupported：google-routes 需要 Python 3.11 以上，"
+        f"目前是 {found}。請改用 3.11 以上的 python 執行。"
+    )
+
+
+_PYTHON_PROBLEM = _unsupported_python_message(tuple(sys.version_info))
+if _PYTHON_PROBLEM is not None:
+    print(_PYTHON_PROBLEM, file=sys.stderr)
+    raise SystemExit(2)
+
+import google_routes_credentials  # noqa: E402  (needs tomllib from Python 3.11)
+
+
+SKILL_VERSION = "2.2.0"
+UNCONFIRMED_REQUEST_LIMIT = 20
+_ABSENT = object()
 CLI_CONTRACT_VERSION = "2.0.0"
 SCHEMA_VERSION = "1"
 SUPPORTED_SCHEMA_VERSIONS = ("1", "2")
@@ -114,11 +136,12 @@ class UrllibTransport:
                     dict(response.headers.items()),
                 )
         except HTTPError as error:
-            return HttpResponse(
-                error.code,
-                _decode_json_object(error.read(), tolerate_invalid=True),
-                dict(error.headers.items()) if error.headers else {},
-            )
+            with error:  # HTTPError holds the open response; close it after reading.
+                return HttpResponse(
+                    error.code,
+                    _decode_json_object(error.read(), tolerate_invalid=True),
+                    dict(error.headers.items()) if error.headers else {},
+                )
         except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
             # HTTPException covers truncated bodies (IncompleteRead) and bad status lines.
             raise NetworkTransportError("Google Routes 網路請求失敗") from error
@@ -194,6 +217,8 @@ def capabilities() -> dict[str, object]:
         "default_rate_limit_qpm": 60,
         "rate_limit_qpm_range": {"minimum": 1, "maximum": 3000},
         "max_retries": MAX_RETRIES,
+        "unconfirmed_request_limit": UNCONFIRMED_REQUEST_LIMIT,
+        "request_confirmation_field": "confirmed_request_count",
     }
 
 
@@ -201,7 +226,13 @@ def validate_batch(value: object) -> dict[str, object]:
     payload = _require_object(value, "$")
     _reject_unknown(
         payload,
-        {"schema_version", "profile", "rate_limit_qpm", "requests"},
+        {
+            "schema_version",
+            "profile",
+            "rate_limit_qpm",
+            "confirmed_request_count",
+            "requests",
+        },
         "$",
     )
     _require_fields(payload, {"schema_version", "profile", "requests"}, "$")
@@ -219,6 +250,9 @@ def validate_batch(value: object) -> dict[str, object]:
     requests = payload["requests"]
     if not isinstance(requests, list) or not requests:
         raise InputError("$.requests", "必須是至少包含一筆的陣列")
+    _validate_request_confirmation(
+        payload.get("confirmed_request_count", _ABSENT), len(requests)
+    )
 
     request_ids: set[str] = set()
     validated_requests: list[dict[str, object]] = []
@@ -294,6 +328,26 @@ def validate_batch(value: object) -> dict[str, object]:
         "rate_limit_qpm": qpm,
         "requests": validated_requests,
     }
+
+
+def _validate_request_confirmation(confirmed: object, request_count: int) -> None:
+    """Require an explicit, exact count before sending a large paid batch."""
+    path = "$.confirmed_request_count"
+    if confirmed is _ABSENT:
+        if request_count > UNCONFIRMED_REQUEST_LIMIT:
+            raise InputError(
+                path,
+                f"一次超過 {UNCONFIRMED_REQUEST_LIMIT} 筆付費請求；"
+                f"使用者確認筆數後，帶入 confirmed_request_count = {request_count}",
+            )
+        return
+    if isinstance(confirmed, bool) or not isinstance(confirmed, int) or confirmed < 1:
+        raise InputError(path, "必須是正整數")
+    if confirmed != request_count:
+        raise InputError(
+            path,
+            f"確認的筆數 {confirmed} 與實際請求數 {request_count} 不同；請讓使用者重新確認",
+        )
 
 
 def build_provider_request(item: Mapping[str, object]) -> dict[str, object]:
@@ -465,9 +519,7 @@ def _normalize_response(
     if not isinstance(routes, list) or not routes or not isinstance(routes[0], dict):
         raise ValueError("missing route")
     route = routes[0]
-    distance = route.get("distanceMeters")
-    if isinstance(distance, bool) or not isinstance(distance, int) or distance < 0:
-        raise ValueError("invalid distance")
+    distance = _distance_meters(route)
     duration = _duration_seconds(route.get("duration"))
     static_duration = _duration_seconds(route.get("staticDuration"))
     warnings = route.get("warnings", [])
@@ -574,13 +626,7 @@ def _normalize_itinerary_result(
     for index, raw_leg in enumerate(raw_legs):
         if not isinstance(raw_leg, dict):
             raise ValueError("invalid itinerary leg")
-        leg_distance = raw_leg.get("distanceMeters")
-        if (
-            isinstance(leg_distance, bool)
-            or not isinstance(leg_distance, int)
-            or leg_distance < 0
-        ):
-            raise ValueError("invalid itinerary leg distance")
+        leg_distance = _distance_meters(raw_leg)
         normalized_legs.append(
             {
                 "from_label": normalized_points[index]["label"],
@@ -687,17 +733,37 @@ def _validate_location(value: object, path: str) -> dict[str, str]:
     return {key: _require_nonempty_string(location[key], f"{path}.{key}")}
 
 
+_RFC3339 = re.compile(
+    r"(?P<date>\d{4}-\d{2}-\d{2})[Tt](?P<time>\d{2}:\d{2}:\d{2})"
+    r"(?:\.(?P<fraction>\d{1,9}))?(?P<offset>[Zz]|[+-]\d{2}:\d{2})?"
+)
+
+
 def _validate_departure_time(value: object, path: str) -> str:
+    """Return the time as a UTC `Z` string, the exact text sent to Google."""
     text = _require_nonempty_string(value, path)
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError as error:
-        raise InputError(path, "必須是 RFC 3339 日期時間") from error
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
+    match = _RFC3339.fullmatch(text)
+    if match is None:
+        raise InputError(
+            path, "必須是 RFC 3339 日期時間，例如 2099-01-07T08:00:00+08:00"
+        )
+    if match["offset"] is None:
         raise InputError(path, "必須包含明確 UTC offset 或 Z")
-    if parsed <= datetime.now(timezone.utc):
+    fraction = match["fraction"] or ""
+    offset = "+00:00" if match["offset"] in ("Z", "z") else match["offset"]
+    # fromisoformat keeps at most microseconds; the full fraction is sent as given.
+    microseconds = f".{fraction[:6]}" if fraction else ""
+    try:
+        parsed = datetime.fromisoformat(
+            f"{match['date']}T{match['time']}{microseconds}{offset}"
+        )
+    except ValueError as error:
+        raise InputError(path, "日期或時間不存在") from error
+    utc = parsed.astimezone(timezone.utc)
+    if utc <= datetime.now(timezone.utc):
         raise InputError(path, "必須是未來時間")
-    return text
+    suffix = f".{fraction}" if fraction else ""
+    return utc.strftime("%Y-%m-%dT%H:%M:%S") + suffix + "Z"
 
 
 def _provider_location(value: object) -> dict[str, str]:
@@ -714,6 +780,14 @@ def _resolved_place_id(request_location: object, geocoded: object) -> str | None
     if isinstance(geocoded, dict) and isinstance(geocoded.get("placeId"), str):
         return geocoded["placeId"]
     return None
+
+
+def _distance_meters(value: Mapping[str, Any]) -> int:
+    # proto3 JSON omits zero-valued fields, so a missing distance means 0 meters.
+    distance = value.get("distanceMeters", 0)
+    if isinstance(distance, bool) or not isinstance(distance, int) or distance < 0:
+        raise ValueError("invalid distance")
+    return distance
 
 
 def _duration_seconds(value: object) -> int | float:
@@ -818,20 +892,7 @@ def run(
                 )
         except google_routes_credentials.CredentialError as error:
             return _write_credential_error(error, stdout, stderr)
-        _write_json(
-            stdout,
-            {
-                "schema_version": SCHEMA_VERSION,
-                "credential": {
-                    "configured": True,
-                    "schema_version": stored.schema_version,
-                    "path": str(stored.path),
-                    "warnings": _credential_warnings(
-                        sys.platform if platform_name is None else platform_name
-                    ),
-                },
-            },
-        )
+        _write_credential_status(stored, platform_name, stdout)
         print("google-routes secret file 已安全更新。", file=stderr)
         return 0
     if arguments == ["credentials", "check"]:
@@ -849,20 +910,7 @@ def run(
                 )
         except google_routes_credentials.CredentialError as error:
             return _write_credential_error(error, stdout, stderr)
-        _write_json(
-            stdout,
-            {
-                "schema_version": SCHEMA_VERSION,
-                "credential": {
-                    "configured": True,
-                    "schema_version": stored.schema_version,
-                    "path": str(stored.path),
-                    "warnings": _credential_warnings(
-                        sys.platform if platform_name is None else platform_name
-                    ),
-                },
-            },
-        )
+        _write_credential_status(stored, platform_name, stdout)
         return 0
     if arguments != ["query"]:
         _write_json(
@@ -922,6 +970,27 @@ def _read_utf8_stdin(stdin: TextIO) -> str:
     if buffer is None:
         return stdin.read()
     return buffer.read().decode("utf-8-sig")
+
+
+def _write_credential_status(
+    stored: google_routes_credentials.GoogleRoutesCredentials,
+    platform_name: str | None,
+    stdout: TextIO,
+) -> None:
+    _write_json(
+        stdout,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "credential": {
+                "configured": True,
+                "schema_version": stored.schema_version,
+                "path": str(stored.path),
+                "warnings": _credential_warnings(
+                    sys.platform if platform_name is None else platform_name
+                ),
+            },
+        },
+    )
 
 
 def _credential_warnings(platform_name: str) -> list[dict[str, str]]:

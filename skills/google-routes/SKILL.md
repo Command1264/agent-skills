@@ -1,6 +1,6 @@
 ---
 name: google-routes
-description: 使用 Google Routes API 查詢明確起點、終點、固定順序停靠點與未來出發時間的汽車或機車路線，並輸出穩定、最小化的總計或分段結果。當使用者需要單筆或批次 Route API 查詢、任意端點、多站路線、交通時間、距離、交通感知預測，或其他 Skill 需要路線查詢能力時使用；需要工作日展開、命名地點、平均通勤或行程排序時改用 commute-analyzer。
+description: 使用 Google Routes API 查詢明確起點、終點、固定順序停靠點與未來出發時間的汽車或機車路線，並輸出穩定、最小化的總計或分段結果。當使用者需要單筆或批次 Route API 查詢、任意端點、多站路線、交通時間、距離、交通感知預測，或其他 Skill 需要路線查詢能力時使用；需要工作日展開、通勤設定檔的命名地點（Named Locations）、平均通勤或行程排序時改用 commute-analyzer。
 ---
 
 # Google Routes
@@ -14,22 +14,30 @@ HTTP request，也不解析 Google 原始 response。
 1. 確認使用者提供每筆查詢的起點、終點、`DRIVE` 或 `TWO_WHEELER`，以及包含
    UTC offset 的未來 `departure_time`。位置可使用 `address` 或 `place_id`，優先沿用
    使用者已有的 Place ID。多站路線另確認依序排列的停靠點與每一點的非敏感 label。
-2. 從本 Skill 目錄執行 `python scripts/google_routes.py capabilities`。若 Python 低於
-   3.11、contract、schema、mode 或 profile 不相容，停止並說明不相容項目。
+   - 使用者沒給 UTC offset，或只說「明天」「下週一」這類相對日期時，問使用者確切日期與
+     offset；不得從系統時區或目前日期推斷。
+   - 時間已經過去時停止並請使用者提供新的時間，不自行改成下一個相同時刻。
+2. 從本 Skill 目錄執行 `python scripts/google_routes.py capabilities`。Python 低於 3.11 時
+   它以 exit `2` 結束，stderr 出現 `python_version_unsupported`；請使用者改用 3.11 以上的
+   Python。contract、schema、mode 或 profile 不相容時，停止並說明不相容項目。
 3. 執行 `python scripts/google_routes.py credentials check`。若 secret file 尚未建立，請使用者在
    自己的終端執行 `python scripts/google_routes.py credentials set`；不要要求使用者把 key 貼進
    對話、命令參數、Issue 或一般 log。格式、路徑與遷移方式見
    [`references/credentials.md`](references/credentials.md)。
 4. 直接起終點使用 [`schemas/query-v1.schema.json`](schemas/query-v1.schema.json) 與
-   `summary`；含命名 Points 或中途停靠點時，使用
+   `summary`；含中途停靠點，或需要每一點的 label 與逐段結果時，使用
    [`schemas/query-v2.schema.json`](schemas/query-v2.schema.json) 與 `itinerary_summary`。
    query v2 每條路線必須有 2–12 個 ordered points，第一點是起點、最後一點是終點，
    中間最多 10 點且全部是固定順序 stopover。`rate_limit_qpm` 預設為 `60`。
+   `request_id` 與 label 會出現在結果與 log 中，使用不含地址、人名的代號（例如 `r1`、`學校`）。
 5. 在任何外部呼叫前顯示 request 數、交通模式、profile、每條路線的中途點數、最多兩次重試、
    推定 SKU 與本機 QPM。`DRIVE` 目前推定為 Compute Routes Pro，`TWO_WHEELER` 推定為
    Compute Routes Enterprise；仍以使用者當下的 Cloud Console 為準。
-6. 正常 request 數不超過 20 時，在顯示預覽後執行；超過 20 時，先取得使用者對
-   該批次內容的明確確認。輸入改變後重新預覽與確認。
+6. request 數不超過 20 時，在顯示預覽後執行。超過 20 時，程式要求 envelope 帶
+   `confirmed_request_count`，且必須等於實際 request 數，否則 exit `2`、不呼叫 API。
+   只有使用者看過這次的筆數、模式與推定 SKU，並明確同意後，才填入這個欄位；使用者
+   只說「直接跑」時仍要先顯示筆數並等待同意。不得為了繞過上限而把批次拆成多個 20 筆以下的
+   `query`。輸入改變後重新預覽與確認。
 7. 將 UTF-8 JSON 由 stdin 傳給 `python scripts/google_routes.py query`。含地址或 Place ID 的
    request 檔放在私人工作目錄（Windows 為
    `%USERPROFILE%\.local\share\command1264-skills\google-routes\work\`，
@@ -82,9 +90,8 @@ pipe 前先設定 `$OutputEncoding`。跨平台 shell 可使用等價的 stdin p
 [`references/provider-contract.md`](references/provider-contract.md) 重新查閱官方文件，
 不要把本文件記錄的 quota 或欄位當成永久不變。
 
-本機 smoke test 僅供首次發布或 adapter／provider contract 變更時使用。準備含一筆
-`TWO_WHEELER`、一筆 `DRIVE` 的私人輸入檔後，閱讀
-[`references/smoke-test.md`](references/smoke-test.md)；不要把該檔或輸出加入 Git。
+維護者發布用的真實 API smoke 見 [`references/smoke-test.md`](references/smoke-test.md)；
+一般查詢不使用 smoke runner。
 
 ## 停止條件
 
@@ -94,5 +101,5 @@ pipe 前先設定 `$OutputEncoding`。跨平台 shell 可使用等價的 stdin p
 - `departure_time` 不是含明確 offset 的未來時間。
 - secret file 缺少、無效、權限不安全、仍存在舊 `GOOGLE_MAPS_API_KEY`，或 endpoint 不是
   本 Skill 固定的 Google Routes HTTPS endpoint。
-- 超過 20 筆但尚未取得相同批次內容的明確確認。
-- 真實 smoke 輸入超過兩筆、同模式超過一筆，或沒有明確 opt-in flag。
+- 超過 20 筆但尚未取得使用者對相同批次筆數的明確確認，或 `confirmed_request_count`
+  與實際 request 數不同。

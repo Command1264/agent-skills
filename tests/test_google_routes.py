@@ -145,7 +145,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(stderr.getvalue(), "")
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result["skill_version"], "2.1.1")
+        self.assertEqual(result["skill_version"], "2.2.0")
         self.assertEqual(result["cli_contract_version"], "2.0.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["travel_modes"], ["DRIVE", "TWO_WHEELER"])
@@ -155,7 +155,7 @@ class ContractTests(unittest.TestCase):
     def test_capabilities_advertise_fixed_order_itinerary_contract(self) -> None:
         result = google_routes.capabilities()
 
-        self.assertEqual(result["skill_version"], "2.1.1")
+        self.assertEqual(result["skill_version"], "2.2.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["output_profiles"], ["summary", "itinerary_summary"])
         self.assertEqual(
@@ -667,6 +667,74 @@ class StdinEncodingTests(unittest.TestCase):
         self.assertIn("smoke input 無效", stderr.getvalue())
 
 
+class RequestConfirmationTests(unittest.TestCase):
+    """Batches above the unconfirmed limit need an explicit request count."""
+
+    def large_batch(self, count: int) -> dict[str, object]:
+        return batch(*(route_request(f"route-{index}") for index in range(count)))
+
+    def test_capabilities_advertise_unconfirmed_request_limit(self) -> None:
+        result = google_routes.capabilities()
+
+        self.assertEqual(result["unconfirmed_request_limit"], 20)
+        self.assertEqual(result["request_confirmation_field"], "confirmed_request_count")
+
+    def test_twenty_requests_need_no_confirmation(self) -> None:
+        validated = google_routes.validate_batch(self.large_batch(20))
+
+        self.assertEqual(len(validated["requests"]), 20)
+
+    def test_confirmed_count_equal_to_request_count_allows_large_batch(self) -> None:
+        payload = self.large_batch(21)
+        payload["confirmed_request_count"] = 21
+
+        validated = google_routes.validate_batch(payload)
+
+        self.assertEqual(len(validated["requests"]), 21)
+
+    def test_unconfirmed_large_batch_exits_two_without_any_call(self) -> None:
+        transport = FakeTransport([])
+        stdout = io.StringIO()
+
+        exit_code = google_routes.run(
+            ["query"],
+            stdin=io.StringIO(json.dumps(self.large_batch(21), ensure_ascii=False)),
+            stdout=stdout,
+            stderr=io.StringIO(),
+            environ={"GOOGLE_MAPS_API_KEY": "test-key"},
+            transport=transport,
+        )
+
+        self.assertEqual(exit_code, 2)
+        error = json.loads(stdout.getvalue())["error"]
+        self.assertEqual(error["code"], "invalid_input")
+        self.assertEqual(error["path"], "$.confirmed_request_count")
+        self.assertEqual(transport.calls, [])
+
+    def test_confirmed_count_must_match_request_count(self) -> None:
+        cases = [(21, 20), (21, 22), (1, 5)]
+        for request_count, confirmed in cases:
+            with self.subTest(request_count=request_count, confirmed=confirmed):
+                payload = self.large_batch(request_count)
+                payload["confirmed_request_count"] = confirmed
+
+                with self.assertRaises(google_routes.InputError) as caught:
+                    google_routes.validate_batch(payload)
+
+                self.assertEqual(caught.exception.path, "$.confirmed_request_count")
+
+    def test_confirmed_count_rejects_non_positive_integers(self) -> None:
+        for value in (None, 0, -1, True, "21", 21.0):
+            with self.subTest(value=value):
+                payload = self.large_batch(21)
+                payload["confirmed_request_count"] = value
+
+                with self.assertRaises(google_routes.InputError) as caught:
+                    google_routes.validate_batch(payload)
+
+                self.assertEqual(caught.exception.path, "$.confirmed_request_count")
+
+
 class ExampleTests(unittest.TestCase):
     def test_query_example_matches_runtime_contract(self) -> None:
         example_path = ROOT / "skills" / "google-routes" / "examples" / "query.json"
@@ -1032,6 +1100,178 @@ class ErrorAndCliTests(unittest.TestCase):
             "legacy_api_key_environment_variable",
         )
         self.assertNotIn("legacy-secret", stdout.getvalue())
+
+
+class Issue71CorrectnessTests(unittest.TestCase):
+    def _departure_error(self, value: object) -> str:
+        request = route_request()
+        request["departure_time"] = value
+        with self.assertRaises(google_routes.InputError) as context:
+            google_routes.validate_batch(batch(request))
+        self.assertEqual(context.exception.path, "$.requests[0].departure_time")
+        return context.exception.message
+
+    def test_departure_time_is_sent_as_normalized_utc(self) -> None:
+        cases = {
+            "2099-01-07T08:00:00+08:00": "2099-01-07T00:00:00Z",
+            "2099-01-07T00:00:00Z": "2099-01-07T00:00:00Z",
+            "2099-01-06t20:30:00-03:30": "2099-01-07T00:00:00Z",
+            "2099-01-07T08:00:00.123456789+08:00": "2099-01-07T00:00:00.123456789Z",
+        }
+        for given, sent in cases.items():
+            with self.subTest(given=given):
+                request = route_request()
+                request["departure_time"] = given
+                transport = FakeTransport(
+                    [google_routes.HttpResponse(200, provider_success(), {})]
+                )
+                google_routes.execute_batch(
+                    batch(request), api_key="test-key", transport=transport
+                )
+                self.assertEqual(transport.calls[0]["body"]["departureTime"], sent)
+
+    def test_departure_time_rejects_non_rfc3339_forms(self) -> None:
+        for value in (
+            "2099-01-07 08:00:00+08:00",  # space separator
+            "20990107T080000+0800",  # ISO basic format
+            "2099-01-07T08:00+08:00",  # no seconds
+            "2099-01-07",  # date only
+            "2099-W02-1T08:00:00+08:00",  # week date
+            "2099-01-07T08:00:00+0800",  # offset without colon
+        ):
+            with self.subTest(value=value):
+                self.assertIn("RFC 3339", self._departure_error(value))
+
+    def test_departure_time_requires_offset_future_and_real_date(self) -> None:
+        self.assertIn("UTC offset", self._departure_error("2099-01-07T08:00:00"))
+        self.assertIn("未來", self._departure_error("2000-01-07T08:00:00+08:00"))
+        self.assertIn("不存在", self._departure_error("2099-02-30T08:00:00+08:00"))
+
+    def test_missing_distance_means_zero_meters(self) -> None:
+        response = provider_success()
+        del response["routes"][0]["distanceMeters"]
+        transport = FakeTransport([google_routes.HttpResponse(200, response, {})])
+
+        result, exit_code = google_routes.execute_batch(
+            batch(), api_key="test-key", transport=transport
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(result["results"][0]["distance_meters"], 0)
+
+    def test_missing_leg_distance_means_zero_but_invalid_distance_still_fails(self) -> None:
+        def response(leg_distance: object) -> dict[str, object]:
+            leg = {"duration": "0s", "staticDuration": "0s"}
+            if leg_distance is not None:
+                leg["distanceMeters"] = leg_distance
+            return {
+                "routes": [
+                    {
+                        "distanceMeters": 500,
+                        "duration": "60s",
+                        "staticDuration": "60s",
+                        "legs": [
+                            leg,
+                            {"distanceMeters": 500, "duration": "60s", "staticDuration": "60s"},
+                        ],
+                    }
+                ]
+            }
+
+        transport = FakeTransport(
+            [
+                google_routes.HttpResponse(200, response(None), {}),
+                google_routes.HttpResponse(200, response(-1), {}),
+            ]
+        )
+        first = itinerary_request()
+        second = itinerary_request()
+        second["request_id"] = "itinerary-2"
+
+        result, _ = google_routes.execute_batch(
+            itinerary_batch(first, second), api_key="test-key", transport=transport
+        )
+
+        self.assertEqual(result["results"][0]["status"], "success")
+        self.assertEqual(result["results"][0]["legs"][0]["distance_meters"], 0)
+        self.assertEqual(result["results"][1]["error"]["code"], "invalid_provider_response")
+
+    def test_old_python_gets_an_actionable_message(self) -> None:
+        message = google_routes._unsupported_python_message((3, 10, 12, "final", 0))
+
+        self.assertIsNotNone(message)
+        self.assertIn("python_version_unsupported", message)
+        self.assertIn("3.10.12", message)
+        self.assertIsNone(google_routes._unsupported_python_message((3, 11, 0)))
+        self.assertIsNone(google_routes._unsupported_python_message((4, 0, 0)))
+
+    def test_credentials_check_and_set_share_one_output_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "google-routes.toml"
+            outputs = []
+            for argv in (["credentials", "set"], ["credentials", "check"]):
+                stdout = io.StringIO()
+                exit_code = google_routes.run(
+                    argv,
+                    stdout=stdout,
+                    stderr=io.StringIO(),
+                    environ={},
+                    platform_name="linux",
+                    credential_path=path,
+                    credential_reader=lambda _: "test-key-not-a-real-secret",
+                )
+                self.assertEqual(exit_code, 0)
+                outputs.append(json.loads(stdout.getvalue()))
+
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertEqual(
+            set(outputs[0]["credential"]),
+            {"configured", "schema_version", "path", "warnings"},
+        )
+
+    def test_smoke_announces_request_count_and_keeps_error_code(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            query_path = root / "query.json"
+            query_path.write_text(
+                json.dumps(batch(route_request("drive"), route_request("moto", "TWO_WHEELER"))),
+                encoding="utf-8",
+            )
+            credential_path = root / "google-routes.toml"
+            credential_path.write_text(
+                'schema_version = "1"\napi_key = "test-key-not-a-real-secret"\n',
+                encoding="utf-8",
+            )
+            if os.name != "nt":
+                credential_path.chmod(0o600)
+            transport = FakeTransport(
+                [
+                    google_routes.HttpResponse(200, provider_success(), {}),
+                    google_routes.HttpResponse(
+                        403,
+                        {"error": {"status": "PERMISSION_DENIED", "message": "示例市起點路"}},
+                        {},
+                    ),
+                ]
+            )
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+
+            google_routes_smoke.run(
+                ["--confirm-billable-smoke", str(query_path)],
+                environ={},
+                credential_path=credential_path,
+                transport=transport,
+                stdout=stdout,
+                stderr=stderr,
+            )
+
+        self.assertIn("2 筆付費", stderr.getvalue())
+        results = json.loads(stdout.getvalue())["smoke_test"]["results"]
+        self.assertNotIn("error_code", results[0])
+        self.assertEqual(results[1]["error_code"], "PERMISSION_DENIED")
+        self.assertEqual(results[1]["http_status"], 403)
+        self.assertNotIn("示例市", stdout.getvalue())
 
 
 if __name__ == "__main__":

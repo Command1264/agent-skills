@@ -4,6 +4,20 @@ CLI 使用 Python 3.11+、UTF-8 JSON 與 stdin/stdout。stdout 永遠只有一�
 使用標準 JSON escape，避免 Windows native pipe 與 Console code page 不一致時破壞 JSON；解析後仍為
 原始 Unicode 文字。人類可讀診斷只寫 stderr。`commute-analyzer` 不讀取或傳遞 Google API key。
 
+## 版本
+
+各版本號彼此獨立，`capabilities` 會全部列出：
+
+| 版本 | 目前值 | 何時改變 |
+| --- | --- | --- |
+| `skill_version` | `2.2.0` | 每次發布有變更時，見 `CHANGELOG.md` |
+| `cli_contract_version` | `2.0.0` | 命令、參數、exit code 或錯誤碼不相容改變時升 major |
+| config／plan request schema | `1`、`2` | 檔案格式改變時新增版本，`capabilities` 列出仍接受的版本 |
+| plan／result schema | `2` | 同上；plan v1 已不接受，需重新執行 `plan` |
+| `analysis_contract_version`（result 內） | `2.0.0` | 統計方法或 result 欄位意義改變時 |
+
+`required_google_routes` 是另一個軸：它描述需要的 google-routes 能力，不是本 Skill 的版本。
+
 ## `capabilities`
 
 完全離線，exit `0`。分開回報 config、plan request、plan 與 result 支援版本，並聲明要求
@@ -21,6 +35,28 @@ Windows 舊 AppData 遷移提示，不讀取設定內容。解析優先序為 `C
 `schema_migration` metadata。v1 仍可使用；`recommended: true` 只表示建議人工遷移，程式不會改寫、
 複製或搬移私人設定。找不到檔案或內容無效時 exit `2`。
 
+config 檔以 UTF-8 讀取，可含 BOM；不是 UTF-8 或不是有效 JSON（訊息附行列號）時回 `INVALID_CONFIG`。
+config 內容的錯誤一律回 `INVALID_CONFIG`，`path` 以 `$config` 開頭；plan request 的錯誤回
+`INVALID_INPUT`，`path` 以 `$` 開頭。v1 config 的 label 長度（`LEGACY_POINT_LABEL_INCOMPATIBLE`）與
+home／company 同名（`DUPLICATE_POINT_LABEL`）也在這裡檢查，`config check` 與 `plan` 的結果一致。
+回程出發時間必須晚於去程（兩者在同一天取樣）；config 違反時回 `INVALID_CONFIG`，plan request 覆寫後
+違反時 `plan` 回 `INVALID_INPUT`、`$.return_departure_time`。
+
+## `config migrate`
+
+完全離線，不讀取或驗證檔案內容。只在 Windows 把舊 `%APPDATA%` config 與 `%LOCALAPPDATA%` 的
+`usage.jsonl`、`reports\` 檔案複製到新預設位置（忽略 `COMMUTE_ANALYZER_CONFIG`）。輸出：
+
+```json
+{"schema_version": "2", "migration": {"applicable": true, "files": [
+  {"kind": "config", "source": "…", "target": "…", "status": "copied"}
+]}}
+```
+
+`kind` 是 `config`、`usage_ledger` 或 `report`；`status` 是 `copied`、`skipped_existing`（新位置
+已有檔案，不覆寫）或 `missing`（沒有舊檔）。舊檔一律保留。其他平台回 `applicable: false`、
+`files: []`。複製失敗時 exit `2`、`MIGRATION_FAILED`、`$migration`，不完整的新檔會刪除。
+
 ## `plan [--config PATH]`
 
 stdin 必須是 `plan-request-v1` 或 `plan-request-v2`，且與 config 使用相同 schema version：
@@ -31,16 +67,37 @@ stdin 必須是 `plan-request-v1` 或 `plan-request-v2`，且與 config 使用�
 
 `plan` 只呼叫 `google-routes capabilities`，不讀取 credential、不執行 `query`。兩種輸入都輸出唯一的
 plan v2；`reverse_outbound` 已展開為完整 Points。`plan_id` 是排除該欄位後，以排序 key、無多餘空白
-的 UTF-8 JSON 計算 SHA-256。Plan 含完整私人位置，必須保存在 repository 與 Skill 目錄外。
+的 UTF-8 JSON 計算 SHA-256。計算內容包含 `created_at`，所以每次重新執行 `plan` 都會得到新的
+`plan_id`，使用者確認的永遠是同一份 plan。Plan 含完整私人位置，必須保存在 repository 與 Skill 目錄外。
 
 Preview 分開顯示 Journey 數、Compute Routes request 數、route leg 數、最大 HTTP request、推定 SKU、
 labels 與本機 QPM；不顯示 address 或 Place ID。本機 QPM 不是 Google Cloud quota 或帳單保證。
 
+`preview.estimated_duration` 是 `run` 的預估執行時間（秒）：
+
+- `minimum_seconds`：`ceil(request_count × 60 / rate_limit_qpm)`，只計本機節流。
+- `maximum_seconds`：最短時間加上每筆 90 秒，對應 google-routes 遇到沒有 `Retry-After` 的 `429` 時
+  等待 30 秒與 60 秒。不含 HTTP timeout 與網路延遲。
+- `background_recommended`：`minimum_seconds` 超過 60 時為 `true`。
+
+`run` 會重算並比對這三個值；缺少此欄位的舊 plan 以 `INVALID_PLAN` 拒絕，需要重新執行 `plan`。
+
 ## `run [--confirm-plan-id ID] [--output-dir PATH]`
 
-stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency discovery、credential、API request 與
+stdin 必須是未修改、未過期的 plan v2。「過期」指任一樣本的 `departure_time` 不晚於執行當下，
+回 `PLAN_EXPIRED`；plan 沒有其他有效期限。plan v1 會在 dependency discovery、credential、API request 與
 輸出寫入前以 `LEGACY_PLAN_REQUIRES_REGENERATION` 拒絕。request 數大於
 `confirmation_threshold` 時，`--confirm-plan-id` 必須等於完整 `plan_id`。
+
+`--output-dir` 位於公開 repository（含 `.git` 的上層 repository）或 Skill 目錄內時，在讀取 plan
+與呼叫任何 dependency 之前以 `PRIVATE_OUTPUT_REQUIRED`、`$command.output_dir` 拒絕。
+
+`confirmation_threshold` 預設 20，plan request 只能設 1–20（只能調低）；超過時 exit `2`、
+`INVALID_INPUT`。plan 超過 1000 筆 request 時，`plan` 與 `run` 都以 `PLAN_TOO_LARGE` 拒絕。
+request 超過 20 筆時，`run` 在確認後自動於 query 帶入 `confirmed_request_count`，因此需要
+google-routes 2.2.0 以上（capabilities 含 `unconfirmed_request_limit: 20`），否則回
+`GOOGLE_ROUTES_INCOMPATIBLE`。`capabilities` 以 `maximum_confirmation_threshold` 與
+`maximum_plan_requests` 公開這兩個上限。
 
 執行順序：
 
@@ -54,7 +111,11 @@ stdin 必須是未修改、未過期的 plan v2。plan v1 會在 dependency disc
    `DEPENDENCY_LEG_MISMATCH`、`UNKNOWN_ROUTE_STATUS`），其他樣本照常分析。路線總距離與總時間和
    各段加總的差不超過段數 × 1（公尺或秒）時接受：Google 沒有保證兩者完全相等，各段與總計
    分別四捨五入時，最壞誤差是每段 0.5 再加 0.5。
-6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。
+6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。報告
+   每次 `run` 都用新檔名，不覆寫；result 的 `dependency_path` 位於使用者主目錄下時以 `~` 開頭。
+
+整體 `status`：全部樣本 `success` 時為 `success`；全部 `error` 時為 `failure`；其餘（包括沒有失敗、
+但有樣本 `degraded`）都是 `partial_success`。result 沒有整體 `degraded` 狀態。
 
 只有 `success` 樣本計入完整性與統計；`degraded`／fallback 保留但不算必要成功。`TWO_WHEELER` 全部必要
 樣本成功的 Journey 才參與排名；未要求機車時 ranking 為空。多週結果先除以取樣週數，再乘四產生

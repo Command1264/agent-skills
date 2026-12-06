@@ -102,18 +102,28 @@
     "preview": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["journey_count", "request_count", "planned_leg_count", "retry_limit", "maximum_http_requests", "rate_limit_qpm", "local_rate_limit_only", "confirmation_threshold", "confirmation_required", "estimated_sku_requests", "journeys"],
+      "required": ["journey_count", "request_count", "planned_leg_count", "retry_limit", "maximum_http_requests", "rate_limit_qpm", "local_rate_limit_only", "confirmation_threshold", "confirmation_required", "estimated_sku_requests", "estimated_duration", "journeys"],
       "properties": {
         "journey_count": {"type": "integer", "minimum": 1},
-        "request_count": {"type": "integer", "minimum": 1},
+        "request_count": {"type": "integer", "minimum": 1, "maximum": 1000},
         "planned_leg_count": {"type": "integer", "minimum": 1},
         "retry_limit": {"const": 2},
         "maximum_http_requests": {"type": "integer", "minimum": 3},
         "rate_limit_qpm": {"type": "integer", "minimum": 1, "maximum": 3000},
         "local_rate_limit_only": {"const": true},
-        "confirmation_threshold": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "confirmation_threshold": {"type": "integer", "minimum": 1, "maximum": 20},
         "confirmation_required": {"type": "boolean"},
         "estimated_sku_requests": {"$ref": "#/$defs/skuCounts"},
+        "estimated_duration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["minimum_seconds", "maximum_seconds", "background_recommended"],
+          "properties": {
+            "minimum_seconds": {"type": "integer", "minimum": 1},
+            "maximum_seconds": {"type": "integer", "minimum": 1},
+            "background_recommended": {"type": "boolean"}
+          }
+        },
         "journeys": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/journeyPreview"}}
       }
     },

@@ -17,9 +17,12 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    `GOOGLE_ROUTES_NOT_FOUND`，不相容時回 `GOOGLE_ROUTES_INCOMPATIBLE`。兩者都依
    [`references/dependency-resolution.md`](references/dependency-resolution.md) 停止並提供安裝或
    更新指令，不自行安裝。
-2. 執行完全離線的 `config path` 與 `config check`。兩者只輸出安全 metadata；Windows 顯示
-   `legacy_windows_appdata_path` 時，依 [`references/private-data.md`](references/private-data.md)
-   人工遷移，不自動讀取、複製或搬移。依結果處理：
+2. 執行完全離線的 `config path` 與 `config check`。兩者只輸出安全 metadata。依結果處理：
+   - **Windows 顯示 `legacy_windows_appdata_path`**（`migration_required: true`）：程式暫時使用舊
+     `%APPDATA%` config，3.0 起不再讀取。每次看到都要告訴使用者，並詢問是否執行
+     `config migrate` 複製到新位置；使用者同意才執行，執行後再跑 `config check`。它不覆寫、
+     不刪除檔案；舊檔由使用者確認後自行刪除。細節見
+     [`references/private-data.md`](references/private-data.md)。
    - **config 不存在**（`configured: false` 或 `CONFIG_NOT_FOUND`）：停止，顯示 `default_path`，
      請使用者以 [`examples/config-v2.json`](examples/config-v2.json) 為範本自行建立。
    - **config 是 v1，但需求要用 v2 功能**（inline 地點、多站、去回程不同）：停止，說明需要
@@ -27,6 +30,9 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    - 兩種情況都不得自行建立、改寫或遷移私人 config。只有使用者明確要求代為建立時，才寫到
      `default_path`，不寫進 repository 或 Skill 目錄，寫完再執行 `config check`。
    - config 的 `utc_offset` 與去程、回程出發時間要問使用者，不得從系統時區或常見上下班時間推斷。
+   - `utc_offset` 是固定值，不處理日光節約時間。使用者所在地有日光節約時間，且取樣日期跨越
+     切換日時，告訴使用者切換日之後的樣本會差一小時，請使用者把日期分成切換日前後兩段，各自用
+     正確的 offset 執行。
 3. 新設定優先採 [`schemas/config-v2.schema.json`](schemas/config-v2.schema.json)：在 `locations` 保存
    可重用且用途不限的 Named Locations。每個地點使用唯一 id、非地址 label，以及 address 或 place ID。
    既有 config v1 可繼續搭配 request v1 使用；程式只在記憶體中轉換，不改寫私人檔案。
@@ -41,15 +47,29 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
 5. 將 request 由 stdin 傳給 `python scripts/commute_analyzer.py plan`。這一步會尋找 `google-routes`
    並檢查它的 capabilities，但不查詢 API。stdout 的 plan 含完整位置，同樣存到私人工作目錄。
 6. 顯示 plan 的 `plan_id`、日期、Journeys、direction point labels、request／leg 數、最大 HTTP
-   request、模式、推定 SKU 與本機 QPM。提醒使用者在 Google Cloud Console 確認實際 quota；本機
-   QPM 與 SKU 分類不是帳單保證。
+   request、模式、推定 SKU、本機 QPM 與 `estimated_duration` 的預估執行時間（最短到最長）。提醒
+   使用者在 Google Cloud Console 確認實際 quota；本機 QPM 與 SKU 分類不是帳單保證。
 7. request 數大於 `confirmation_threshold`（預設 20）時，取得使用者對同一個完整 `plan_id` 的明確
-   確認；plan 有任何變更或過期都重新執行 `plan`。門檻以下仍先顯示預覽。
+   確認；plan 有任何變更或過期都重新執行 `plan`，並對新的 `plan_id` 重新取得確認（`plan_id`
+   含建立時間，每次都不同，之前的確認不能沿用）。門檻以下仍先顯示預覽。
+   - 「過期」指 plan 內任一樣本的 `departure_time` 已不晚於現在；`run` 以 `PLAN_EXPIRED` 拒絕。
+     plan 本身沒有其他有效期限。
+   - 門檻只能調低（plan request 可設 1–20），不得為了省略確認而提高；超過 20 會被拒絕。
+   - 一個 plan 最多 1000 筆 request，超過回 `PLAN_TOO_LARGE`，請使用者減少 Journeys、週數、
+     星期或交通方式，不要拆成多個 plan 繞過。
+   - `--confirm-plan-id` 只證明 plan 沒被修改，不代表使用者同意。使用者沒看到 request 數與推定
+     SKU 前不得帶入；使用者只說「直接跑」時，超過門檻仍要先顯示筆數並等待同意。
 8. 先執行相依 Skill 的 `credentials check`，再將未修改的 plan 傳給 `run`；超過門檻時加上
    `--confirm-plan-id <完整 plan_id>`。`commute-analyzer` 不讀取、傳遞或記錄 API key。
+   `estimated_duration.background_recommended` 為 `true`（最短超過 60 秒）時，用工具的背景執行
+   功能執行 `run`，並把 stdout 導到私人 `work` 資料夾的檔案，結束後再讀取；不得讓工具逾時中斷
+   `run`，因為中斷的是 commute-analyzer，google-routes 子程序可能仍在呼叫付費 API。工具沒有背景
+   執行功能時，請使用者在終端機自行執行。
 9. 檢查 exit code 與 JSON `status`。exit `5` 代表已呼叫付費 API 之後才失敗，可能已計費：
    把錯誤代碼告訴使用者，不要直接重跑同一個 plan。只有完整成功的 `TWO_WHEELER` 必要樣本可參與 Journey ranking；
    degraded／fallback 或失敗會排除該 Journey。DRIVE 不完整只標示補充資料不完整。
+   沒有失敗、但有樣本是 degraded 時，整體 `status` 也是 `partial_success`（exit `3`），不得
+   報告為完整成功。
 10. 回報 JSON 與繁體中文 Markdown 的去程、回程、每日來回、每週與四週估算；多站結果逐段顯示
     labels 與時間。說明這是未來預測，不是歷史實際通勤紀錄。
 
@@ -94,5 +114,6 @@ Get-Content -Raw -Encoding UTF8 "$work\plan.json" | python scripts/commute_analy
 - 找不到相容的 `google-routes`，或目前 path／capabilities 與 plan 記錄不同。
 - config、request 或 plan 有未知欄位、型別錯誤、跨版本、重複 ID／label 或無效 return。
 - plan v1、`plan_id` 不一致、departure 已到期，或超過門檻但確認 token 不同。
+- plan request 的 `confirmation_threshold` 超過 20，或 plan 超過 1000 筆 request（`PLAN_TOO_LARGE`）。
 - provider 的 request IDs、mode、Points、legs、labels 或 totals 與 plan 不一致。
 - credential 無效、私人輸出無法安全寫入，或使用者要求尚未支援的 `target_arrival`。

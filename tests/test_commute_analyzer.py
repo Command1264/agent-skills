@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -50,20 +50,35 @@ class CliEncodingTests(unittest.TestCase):
 
     def test_plan_cli_forces_utf8_when_parent_pipe_encoding_is_cp950(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        completed = subprocess.run(
-            [
-                sys.executable,
-                str(MODULE_PATH),
-                "plan",
-                "--config",
-                str(examples / "config-v2.json"),
-            ],
-            cwd=ROOT,
-            env={**os.environ, "PYTHONIOENCODING": "cp950:surrogateescape"},
-            input=(examples / "plan-request-v2.json").read_bytes(),
-            capture_output=True,
-            check=False,
-        )
+        with tempfile.TemporaryDirectory() as home:
+            # Only what Python needs to start: an inherited GOOGLE_ROUTES_SKILL_DIR,
+            # XDG_* or installed Skills under the real home must not change the result.
+            env = {
+                key: os.environ[key]
+                for key in ("PATH", "SYSTEMROOT", "WINDIR")
+                if key in os.environ
+            }
+            env.update(
+                {
+                    "HOME": home,
+                    "USERPROFILE": home,
+                    "PYTHONIOENCODING": "cp950:surrogateescape",
+                }
+            )
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(MODULE_PATH),
+                    "plan",
+                    "--config",
+                    str(examples / "config-v2.json"),
+                ],
+                cwd=ROOT,
+                env=env,
+                input=(examples / "plan-request-v2.json").read_bytes(),
+                capture_output=True,
+                check=False,
+            )
 
         self.assertEqual(
             completed.returncode,
@@ -146,6 +161,9 @@ def itinerary_capabilities() -> dict[str, object]:
             "intermediate_type": "stopover",
             "optimization_supported": False,
         },
+        "unconfirmed_request_limit": 20,
+        "request_confirmation_field": "confirmed_request_count",
+        "max_retries": 2,
     }
 
 
@@ -220,7 +238,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.1.0",
+                "skill_version": "2.2.0",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -230,23 +248,28 @@ class CapabilitiesTests(unittest.TestCase):
                     "capabilities",
                     "config path",
                     "config check",
+                    "config migrate",
                     "plan",
                     "run",
                 ],
                 "required_google_routes": {
                     "skill_major": 2,
-                    "cli_contract_version": "2.0.0",
+                    "cli_contract_major": 2,
                     "schema_version": "2",
                     "output_profile": "itinerary_summary",
                     "minimum_points": 2,
                     "maximum_points": 12,
                     "maximum_intermediate_waypoints": 10,
                     "waypoint_order": "fixed",
+                    "max_retries": 2,
+                    "unconfirmed_request_limit": 20,
                 },
                 "default_weeks": 1,
                 "default_weekdays": [1, 2, 3, 4, 5],
                 "default_travel_modes": ["TWO_WHEELER", "DRIVE"],
                 "default_confirmation_threshold": 20,
+                "maximum_confirmation_threshold": 20,
+                "maximum_plan_requests": 1000,
             },
         )
 
@@ -330,6 +353,9 @@ class DependencyTests(unittest.TestCase):
                 "intermediate_type": "stopover",
                 "optimization_supported": False,
             },
+            "unconfirmed_request_limit": 20,
+            "request_confirmation_field": "confirmed_request_count",
+            "max_retries": 2,
         }
 
         actual = commute_analyzer.validate_google_routes_capabilities(
@@ -706,7 +732,7 @@ class PlanTests(unittest.TestCase):
 
     def test_v1_plan_is_rejected_and_must_be_regenerated(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        legacy_plan = json.loads((examples / "plan.json").read_text(encoding="utf-8"))
+        legacy_plan = json.loads((ROOT / "tests" / "fixtures" / "commute-analyzer" / "legacy" / "plan-v1.json").read_text(encoding="utf-8"))
 
         with self.assertRaises(commute_analyzer.InputError) as context:
             commute_analyzer.validate_execution_plan(
@@ -774,6 +800,9 @@ class PlanTests(unittest.TestCase):
                     "intermediate_type": "stopover",
                     "optimization_supported": False,
                 },
+                "unconfirmed_request_limit": 20,
+                "request_confirmation_field": "confirmed_request_count",
+                "max_retries": 2,
             }), ""
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -901,7 +930,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(calls, ["capabilities"])
         self.assertEqual(json.loads(stdout.getvalue())["preview"]["request_count"], 20)
         self.assertIn("legacy_windows_appdata_path", stderr.getvalue())
-        self.assertIn("人工移至", stderr.getvalue())
+        self.assertIn("config migrate", stderr.getvalue())
 
     def test_modified_plan_is_rejected_before_execution(self) -> None:
         plan = commute_analyzer.build_plan(
@@ -972,6 +1001,11 @@ class PlanTests(unittest.TestCase):
         plan["preview"]["maximum_http_requests"] -= 3
         plan["preview"]["estimated_sku_requests"]["routes_compute_pro"] -= 1
         plan["preview"]["planned_leg_count"] -= 1
+        plan["preview"]["estimated_duration"] = {
+            "minimum_seconds": 19,
+            "maximum_seconds": 19 + 19 * 90,
+            "background_recommended": False,
+        }
         content = {key: value for key, value in plan.items() if key != "plan_id"}
         plan["plan_id"] = commute_analyzer._content_id(content)
 
@@ -1088,7 +1122,7 @@ class RunTests(unittest.TestCase):
 
     def test_legacy_plan_stops_before_dependency_or_private_output(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        legacy_plan = (examples / "plan.json").read_text(encoding="utf-8")
+        legacy_plan = (ROOT / "tests" / "fixtures" / "commute-analyzer" / "legacy" / "plan-v1.json").read_text(encoding="utf-8")
         calls: list[str] = []
 
         def dependency_runner(
@@ -1971,6 +2005,353 @@ class RunTests(unittest.TestCase):
         self.assertEqual(context.exception.code, "GOOGLE_ROUTES_RESULT_INCOMPATIBLE")
 
 
+class PaidRequestLimitTests(unittest.TestCase):
+    """Agents may lower the confirmation threshold but never raise it."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    @staticmethod
+    def config_with_companies(count: int) -> dict[str, object]:
+        config = private_config()
+        config["companies"] = [
+            {
+                "id": f"company-{index}",
+                "name": f"示例公司 {index}",
+                "location": {"address": f"示例市公司路 {index} 號"},
+            }
+            for index in range(count)
+        ]
+        return config
+
+    def test_plan_request_threshold_above_twenty_is_rejected(self) -> None:
+        for threshold in (21, 1000):
+            with self.subTest(threshold=threshold):
+                with self.assertRaises(commute_analyzer.InputError) as caught:
+                    commute_analyzer.build_plan(
+                        {"schema_version": "1", "confirmation_threshold": threshold},
+                        private_config(),
+                        dependency(),
+                        now=self.NOW,
+                    )
+
+                self.assertEqual(caught.exception.code, "INVALID_INPUT")
+                self.assertEqual(caught.exception.path, "$.confirmation_threshold")
+
+    def test_plan_request_may_lower_threshold(self) -> None:
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1", "confirmation_threshold": 5},
+            private_config(),
+            dependency(),
+            now=self.NOW,
+        )
+
+        self.assertEqual(plan["preview"]["request_count"], 20)
+        self.assertEqual(plan["preview"]["confirmation_threshold"], 5)
+        self.assertIs(plan["preview"]["confirmation_required"], True)
+
+    def test_plan_over_one_thousand_requests_is_too_large(self) -> None:
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.build_plan(
+                {"schema_version": "1", "weeks": 4},
+                self.config_with_companies(13),
+                dependency(),
+                now=self.NOW,
+            )
+
+        self.assertEqual(caught.exception.code, "PLAN_TOO_LARGE")
+        self.assertIn("1040", caught.exception.message)
+
+    def test_plan_of_exactly_one_thousand_requests_is_allowed(self) -> None:
+        config = self.config_with_companies(25)
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1", "weeks": 1},
+            config,
+            dependency(),
+            now=self.NOW,
+        )
+
+        self.assertEqual(plan["preview"]["request_count"], 500)
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1", "weeks": 2},
+            config,
+            dependency(),
+            now=self.NOW,
+        )
+        self.assertEqual(plan["preview"]["request_count"], 1000)
+
+    def test_capabilities_advertise_fixed_limits(self) -> None:
+        result = commute_analyzer.capabilities()
+
+        self.assertEqual(result["default_confirmation_threshold"], 20)
+        self.assertEqual(result["maximum_confirmation_threshold"], 20)
+        self.assertEqual(result["maximum_plan_requests"], 1000)
+
+    def test_google_routes_without_request_confirmation_is_incompatible(self) -> None:
+        capabilities_value = itinerary_capabilities()
+        del capabilities_value["unconfirmed_request_limit"]
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_google_routes_capabilities(
+                capabilities_value, Path("google-routes")
+            )
+
+        self.assertEqual(caught.exception.code, "GOOGLE_ROUTES_INCOMPATIBLE")
+        self.assertIn("unconfirmed_request_limit", caught.exception.message)
+
+    def run_confirmed_plan(self, company_count: int) -> list[object]:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            google_routes = root / "google-routes"
+            DependencyTests._make_skill(google_routes)
+            dependency_info = dependency()
+            dependency_info["path"] = str(google_routes.resolve())
+            plan = commute_analyzer.build_plan(
+                {"schema_version": "1"},
+                self.config_with_companies(company_count),
+                dependency_info,
+                now=self.NOW,
+            )
+            payloads: list[object] = []
+
+            def dependency_runner(
+                skill_path: Path,
+                command: str,
+                payload: object,
+                environ: dict[str, str],
+            ) -> tuple[int, str, str]:
+                del skill_path, environ
+                if command == "capabilities":
+                    return 0, json.dumps(itinerary_capabilities()), ""
+                payloads.append(payload)
+                return 0, json.dumps(route_result_for_plan(plan)), ""
+
+            exit_code = commute_analyzer.run_cli(
+                [
+                    "run",
+                    "--confirm-plan-id",
+                    plan["plan_id"],
+                    "--output-dir",
+                    str(root / "reports"),
+                ],
+                stdin=io.StringIO(json.dumps(plan)),
+                stdout=io.StringIO(),
+                stderr=io.StringIO(),
+                environ={
+                    "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
+                    "XDG_DATA_HOME": str(root / "data"),
+                },
+                cwd=root,
+                home=root / "home",
+                platform_name="linux",
+                now=self.NOW + timedelta(minutes=5),
+                dependency_runner=dependency_runner,
+            )
+
+        self.assertEqual(exit_code, 0)
+        return payloads
+
+    def test_confirmed_large_run_passes_exact_count_to_google_routes(self) -> None:
+        payloads = self.run_confirmed_plan(2)
+
+        self.assertEqual(len(payloads), 1)
+        query = payloads[0]
+        assert isinstance(query, dict)
+        self.assertEqual(len(query["requests"]), 40)
+        self.assertEqual(query["confirmed_request_count"], 40)
+
+    def test_small_run_sends_no_confirmation_field(self) -> None:
+        payloads = self.run_confirmed_plan(1)
+
+        query = payloads[0]
+        assert isinstance(query, dict)
+        self.assertEqual(len(query["requests"]), 20)
+        self.assertNotIn("confirmed_request_count", query)
+
+
+class EstimatedDurationTests(unittest.TestCase):
+    """The plan preview tells the Agent how long run may take before it starts."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    def plan(self, company_count: int = 1, rate_limit_qpm: int = 60) -> dict[str, object]:
+        return commute_analyzer.build_plan(
+            {"schema_version": "1", "rate_limit_qpm": rate_limit_qpm},
+            PaidRequestLimitTests.config_with_companies(company_count),
+            dependency(),
+            now=self.NOW,
+        )
+
+    def test_short_run_estimate_does_not_recommend_background(self) -> None:
+        estimate = self.plan()["preview"]["estimated_duration"]
+
+        self.assertEqual(
+            estimate,
+            {
+                "minimum_seconds": 20,
+                "maximum_seconds": 20 + 20 * 90,
+                "background_recommended": False,
+            },
+        )
+
+    def test_minimum_rounds_up_and_long_run_recommends_background(self) -> None:
+        estimate = self.plan(rate_limit_qpm=7)["preview"]["estimated_duration"]
+
+        self.assertEqual(estimate["minimum_seconds"], 172)
+        self.assertEqual(estimate["maximum_seconds"], 172 + 20 * 90)
+        self.assertIs(estimate["background_recommended"], True)
+
+    def test_background_threshold_is_sixty_seconds_minimum(self) -> None:
+        at_threshold = self.plan(rate_limit_qpm=20)["preview"]["estimated_duration"]
+        above_threshold = self.plan(company_count=4)["preview"]["estimated_duration"]
+
+        self.assertEqual(at_threshold["minimum_seconds"], 60)
+        self.assertIs(at_threshold["background_recommended"], False)
+        self.assertEqual(above_threshold["minimum_seconds"], 80)
+        self.assertIs(above_threshold["background_recommended"], True)
+
+    def test_rehashed_plan_with_wrong_estimate_is_rejected(self) -> None:
+        plan = self.plan()
+        plan["preview"]["estimated_duration"]["minimum_seconds"] = 1
+        content = {key: value for key, value in plan.items() if key != "plan_id"}
+        plan["plan_id"] = commute_analyzer._content_id(content)
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        self.assertEqual(caught.exception.path, "$.preview.estimated_duration")
+
+    def test_plan_without_estimate_asks_for_regeneration(self) -> None:
+        plan = self.plan()
+        del plan["preview"]["estimated_duration"]
+        content = {key: value for key, value in plan.items() if key != "plan_id"}
+        plan["plan_id"] = commute_analyzer._content_id(content)
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        self.assertEqual(caught.exception.path, "$.preview.estimated_duration")
+        self.assertIn("重新執行 plan", caught.exception.message)
+
+
+class DependencyContractTests(unittest.TestCase):
+    """One google-routes requirement, compared by major version (#58)."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    def check(self, **changes: object) -> dict[str, object]:
+        value = itinerary_capabilities()
+        for key, item in changes.items():
+            if item is None:
+                del value[key]
+            else:
+                value[key] = item
+        return commute_analyzer.validate_google_routes_capabilities(
+            value, Path("google-routes")
+        )
+
+    def test_minor_cli_contract_version_is_compatible_and_recorded(self) -> None:
+        record = self.check(cli_contract_version="2.3.0")
+
+        self.assertEqual(record["cli_contract_version"], "2.3.0")
+
+    def test_other_cli_contract_major_is_incompatible(self) -> None:
+        for version in ("3.0.0", "1.9.0", "2", None):
+            with self.subTest(version=version):
+                with self.assertRaises(commute_analyzer.InputError) as caught:
+                    self.check(cli_contract_version=version)
+
+                self.assertEqual(caught.exception.code, "GOOGLE_ROUTES_INCOMPATIBLE")
+                self.assertIn("cli_contract_version", caught.exception.message)
+
+    def test_max_retries_must_match_plan_preview(self) -> None:
+        for retries in (None, 1, 3):
+            with self.subTest(retries=retries):
+                with self.assertRaises(commute_analyzer.InputError) as caught:
+                    self.check(max_retries=retries)
+
+                self.assertEqual(caught.exception.code, "GOOGLE_ROUTES_INCOMPATIBLE")
+                self.assertIn("max_retries", caught.exception.message)
+
+    def test_plan_accepts_dependency_with_minor_cli_contract_version(self) -> None:
+        dependency_value = dependency()
+        dependency_value["cli_contract_version"] = "2.3.0"
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"}, private_config(), dependency_value, now=self.NOW
+        )
+
+        self.assertEqual(
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW), plan
+        )
+
+    def test_plan_rejects_dependency_with_other_cli_contract_major(self) -> None:
+        dependency_value = dependency()
+        dependency_value["cli_contract_version"] = "3.0.0"
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"}, private_config(), dependency_value, now=self.NOW
+        )
+
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        self.assertEqual(caught.exception.path, "$.dependency.cli_contract_version")
+
+    def test_capabilities_publish_the_single_requirement(self) -> None:
+        required = commute_analyzer.capabilities()["required_google_routes"]
+
+        self.assertEqual(required["cli_contract_major"], 2)
+        self.assertEqual(required["max_retries"], 2)
+        self.assertEqual(required["unconfirmed_request_limit"], 20)
+        self.assertNotIn("cli_contract_version", required)
+
+
+class PlanRebuildTests(unittest.TestCase):
+    """run rebuilds schedule, samples and preview from the plan and compares (#58)."""
+
+    NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+
+    def rejected_path(self, tamper) -> str:
+        # A JSON round trip matches what run reads from disk (no shared lists).
+        plan = json.loads(
+            json.dumps(
+                commute_analyzer.build_plan(
+                    {"schema_version": "1"}, private_config(), dependency(), now=self.NOW
+                )
+            )
+        )
+        tamper(plan)
+        content = {key: value for key, value in plan.items() if key != "plan_id"}
+        plan["plan_id"] = commute_analyzer._content_id(content)
+        with self.assertRaises(commute_analyzer.InputError) as caught:
+            commute_analyzer.validate_execution_plan(plan, now=self.NOW)
+        self.assertEqual(caught.exception.code, "INVALID_PLAN")
+        return caught.exception.path
+
+    def test_unknown_sample_field_is_rejected(self) -> None:
+        path = self.rejected_path(lambda plan: plan["samples"][3].update(extra=1))
+
+        self.assertEqual(path, "$.samples[3].extra")
+
+    def test_points_that_differ_within_one_journey_direction_are_rejected(self) -> None:
+        def tamper(plan: dict[str, object]) -> None:
+            plan["samples"][4]["points"][0]["label"] = "另一個起點"
+
+        self.assertEqual(self.rejected_path(tamper), "$.samples[4].points")
+
+    def test_unknown_schedule_field_is_rejected(self) -> None:
+        path = self.rejected_path(lambda plan: plan["schedule"].update(extra=1))
+
+        self.assertEqual(path, "$.schedule.extra")
+
+    def test_wrong_request_id_is_rejected(self) -> None:
+        def tamper(plan: dict[str, object]) -> None:
+            plan["samples"][0]["request_id"] = "other-id"
+
+        self.assertEqual(self.rejected_path(tamper), "$.samples[0].request_id")
+
+
 class PrivatePathTests(unittest.TestCase):
     def test_default_paths_are_cross_runtime_and_follow_platform_conventions(self) -> None:
         windows = commute_analyzer.default_private_paths(
@@ -2166,8 +2547,8 @@ class ConfigCliTests(unittest.TestCase):
                     {
                         "code": "legacy_windows_appdata_path",
                         "message": (
-                            "目前使用舊 Windows AppData config；"
-                            "請人工移至跨 runtime 預設路徑"
+                            "目前使用舊 Windows AppData config；3.0 起不再讀取舊位置。"
+                            "請告訴使用者，經同意後執行 config migrate 複製到新位置"
                         ),
                     }
                 ],
@@ -2326,7 +2707,7 @@ class ConfigCliTests(unittest.TestCase):
         self.assertEqual(error["code"], "CONFIG_NOT_FOUND")
         self.assertEqual(error["path"], "$config")
         self.assertIn("config path", error["message"])
-        self.assertIn("人工", error["message"])
+        self.assertIn("config migrate", error["message"])
 
     def test_config_check_validates_legacy_file_and_preserves_migration_warning(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -2418,6 +2799,426 @@ class ExampleTests(unittest.TestCase):
         self.assertNotIn("示例市第三路 3 號", serialized)
         self.assertNotIn("ChIJExampleSchool", serialized)
         self.assertNotIn('"location"', serialized)
+
+
+class Issue72InputSafetyTests(unittest.TestCase):
+    NOW = datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+    def _config_check(self, raw: bytes) -> tuple[int, dict[str, object]]:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "config.json"
+            path.write_bytes(raw)
+            stdout = io.StringIO()
+            exit_code = commute_analyzer.run_cli(
+                ["config", "check"],
+                stdin=io.StringIO(""),
+                stdout=stdout,
+                stderr=io.StringIO(),
+                environ={"COMMUTE_ANALYZER_CONFIG": str(path)},
+                home=Path(temporary),
+                platform_name="linux",
+            )
+        return exit_code, json.loads(stdout.getvalue())
+
+    def _plan_error(self, request: dict[str, object], config: dict[str, object]):
+        with self.assertRaises(commute_analyzer.InputError) as context:
+            commute_analyzer.build_plan(
+                request, config, itinerary_dependency(), now=self.NOW
+            )
+        return context.exception
+
+    def _config_error(self, config: dict[str, object]):
+        with self.assertRaises(commute_analyzer.InputError) as context:
+            commute_analyzer._validate_config(config)
+        return context.exception
+
+    def test_config_with_bom_is_read(self) -> None:
+        raw = json.dumps(private_config(), ensure_ascii=False).encode("utf-8-sig")
+
+        exit_code, output = self._config_check(raw)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output["config"]["content_schema_version"], "1")
+
+    def test_non_utf8_config_is_an_actionable_config_error(self) -> None:
+        raw = json.dumps(private_config(), ensure_ascii=False).encode("cp950")
+
+        exit_code, output = self._config_check(raw)
+
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(output["error"]["code"], "INVALID_CONFIG")
+        self.assertIn("UTF-8", output["error"]["message"])
+
+    def test_invalid_json_config_reports_line_and_column(self) -> None:
+        exit_code, output = self._config_check(b'{\n  "schema_version": "1",\n}')
+
+        self.assertEqual(exit_code, 2)
+        self.assertRegex(output["error"]["message"], r"第 \d+ 行第 \d+ 欄")
+
+    def test_config_check_rejects_what_plan_rejects(self) -> None:
+        long_home = private_config()
+        long_home["home"]["label"] = "住" * 81
+        long_company = private_config()
+        long_company["companies"][0]["name"] = "司" * 81
+        same_label = private_config()
+        same_label["companies"][0]["name"] = "home"
+        cases = (
+            (long_home, "LEGACY_POINT_LABEL_INCOMPATIBLE", "$config.home.label"),
+            (long_company, "LEGACY_POINT_LABEL_INCOMPATIBLE", "$config.companies[0].name"),
+            (same_label, "DUPLICATE_POINT_LABEL", "$config.companies[0].name"),
+        )
+        for config, code, path in cases:
+            with self.subTest(path=path, code=code):
+                checked = self._config_error(config)
+                planned = self._plan_error({"schema_version": "1"}, config)
+                self.assertEqual((checked.code, checked.path), (code, path))
+                self.assertEqual((planned.code, planned.path), (code, path))
+
+    def test_config_errors_use_config_code_and_config_path(self) -> None:
+        duplicate = private_config()
+        duplicate["companies"].append(dict(duplicate["companies"][0]))
+        bad_id = private_config()
+        bad_id["companies"][0]["id"] = "has space"
+        bad_offset = private_config()
+        bad_offset["utc_offset"] = "UTC+8"
+        cases = (
+            (duplicate, "$config.companies[1].id"),
+            (bad_id, "$config.companies[0].id"),
+            (bad_offset, "$config.utc_offset"),
+        )
+        for config, path in cases:
+            with self.subTest(path=path):
+                error = self._config_error(config)
+                self.assertEqual((error.code, error.path), ("INVALID_CONFIG", path))
+
+    def test_request_errors_keep_input_code(self) -> None:
+        error = self._plan_error(
+            {
+                "schema_version": "1",
+                "additional_companies": [
+                    {"id": "has space", "name": "x", "location": {"address": "示例"}}
+                ],
+            },
+            private_config(),
+        )
+
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_INPUT", "$.additional_companies[0].id")
+        )
+
+    def test_return_must_depart_after_outbound(self) -> None:
+        v1_config = private_config()
+        v1_config["evening_departure_time"] = "08:00"
+        error = self._config_error(v1_config)
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_CONFIG", "$config.evening_departure_time")
+        )
+
+        v2_config = json.loads(
+            (ROOT / "skills" / "commute-analyzer" / "examples" / "config-v2.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        v2_config["return_departure_time"] = v2_config["outbound_departure_time"]
+        error = self._config_error(v2_config)
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_CONFIG", "$config.return_departure_time")
+        )
+
+        error = self._plan_error(
+            {"schema_version": "1", "evening_departure_time": "07:00"}, private_config()
+        )
+        self.assertEqual(
+            (error.code, error.path), ("INVALID_INPUT", "$.return_departure_time")
+        )
+
+    def test_output_dir_inside_public_repository_is_refused_before_any_call(self) -> None:
+        calls: list[str] = []
+
+        def dependency_runner(*args: object) -> tuple[int, str, str]:
+            calls.append("called")
+            return 0, "{}", ""
+
+        for output_dir in (
+            ROOT / "private-reports",
+            ROOT / "skills" / "commute-analyzer" / "reports",
+        ):
+            with self.subTest(output_dir=output_dir):
+                stdout = io.StringIO()
+                exit_code = commute_analyzer.run_cli(
+                    ["run", "--output-dir", str(output_dir)],
+                    stdin=io.StringIO("{}"),
+                    stdout=stdout,
+                    stderr=io.StringIO(),
+                    environ={},
+                    cwd=ROOT,
+                    home=ROOT / "never-used-home",
+                    platform_name="linux",
+                    now=self.NOW,
+                    dependency_runner=dependency_runner,
+                )
+                self.assertEqual(exit_code, 2)
+                self.assertEqual(
+                    json.loads(stdout.getvalue())["error"]["code"], "PRIVATE_OUTPUT_REQUIRED"
+                )
+                self.assertFalse(output_dir.exists())
+        self.assertEqual(calls, [])
+
+
+class ConfigMigrateTests(unittest.TestCase):
+    def _layout(self, root: Path) -> dict[str, Path]:
+        environ = {
+            "APPDATA": str(root / "roaming"),
+            "LOCALAPPDATA": str(root / "local"),
+        }
+        legacy = commute_analyzer.legacy_windows_private_paths(
+            environ=environ, home=root / "home"
+        )
+        target = commute_analyzer.default_private_paths(
+            platform_name="win32", environ={}, home=root / "home"
+        )
+        return {"environ": environ, "legacy": legacy, "target": target}
+
+    def _migrate(self, root: Path, environ: dict[str, str], platform: str = "win32"):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        exit_code = commute_analyzer.run_cli(
+            ["config", "migrate"],
+            stdin=io.StringIO(""),
+            stdout=stdout,
+            stderr=stderr,
+            environ=environ,
+            home=root / "home",
+            platform_name=platform,
+        )
+        return exit_code, json.loads(stdout.getvalue()), stderr.getvalue()
+
+    @staticmethod
+    def _write(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_copies_config_ledger_and_reports_and_keeps_legacy_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            legacy, target = layout["legacy"], layout["target"]
+            config_text = json.dumps(private_config(), ensure_ascii=False)
+            self._write(legacy["config"], config_text)
+            self._write(legacy["ledger"], '{"plan_id":"old"}\n')
+            self._write(legacy["reports"] / "2026-01-01-abc.md", "# 舊報告\n")
+
+            exit_code, output, stderr = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 0)
+            statuses = {
+                (item["kind"], Path(item["target"]).name): item["status"]
+                for item in output["migration"]["files"]
+            }
+            self.assertEqual(
+                statuses,
+                {
+                    ("config", "config.json"): "copied",
+                    ("usage_ledger", "usage.jsonl"): "copied",
+                    ("report", "2026-01-01-abc.md"): "copied",
+                },
+            )
+            self.assertEqual(target["config"].read_text(encoding="utf-8"), config_text)
+            self.assertTrue(legacy["config"].is_file())
+            self.assertTrue((target["reports"] / "2026-01-01-abc.md").is_file())
+            self.assertIn("已複製 3 個檔案", stderr)
+            self.assertNotIn("示例市", output.__repr__() + stderr)
+
+            # After migration the CLI uses the new file and the warning is gone.
+            resolution = commute_analyzer.resolve_private_config(
+                platform_name="win32", environ=layout["environ"], home=root / "home"
+            )
+            self.assertEqual(resolution["source"], "cross_runtime_default")
+            self.assertEqual(resolution["warnings"], [])
+
+    def test_existing_targets_are_never_overwritten(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            legacy, target = layout["legacy"], layout["target"]
+            self._write(legacy["config"], "legacy")
+            self._write(legacy["ledger"], "legacy")
+            self._write(target["config"], "new")
+            self._write(target["ledger"], "new")
+
+            exit_code, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(
+                [item["status"] for item in output["migration"]["files"]],
+                ["skipped_existing", "skipped_existing"],
+            )
+            self.assertEqual(target["config"].read_text(encoding="utf-8"), "new")
+            self.assertEqual(target["ledger"].read_text(encoding="utf-8"), "new")
+
+    def test_missing_legacy_files_are_reported_without_creating_anything(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+
+            exit_code, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(
+                [(item["kind"], item["status"]) for item in output["migration"]["files"]],
+                [("config", "missing"), ("usage_ledger", "missing")],
+            )
+            self.assertFalse((root / "home").exists())
+
+    def test_partial_legacy_data_copies_only_what_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            self._write(layout["legacy"]["ledger"], "legacy")
+
+            _, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(
+                [item["status"] for item in output["migration"]["files"]],
+                ["missing", "copied"],
+            )
+            self.assertFalse(layout["target"]["config"].exists())
+
+    def test_override_does_not_change_the_migration_target(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            self._write(layout["legacy"]["config"], "legacy")
+            environ = {**layout["environ"], "COMMUTE_ANALYZER_CONFIG": str(root / "custom.json")}
+
+            _, output, _ = self._migrate(root, environ)
+
+            self.assertEqual(
+                output["migration"]["files"][0]["target"], str(layout["target"]["config"])
+            )
+            self.assertFalse((root / "custom.json").exists())
+
+    def test_unwritable_target_is_a_migration_error_not_a_skip(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = self._layout(root)
+            self._write(layout["legacy"]["config"], "legacy")
+            # A file where the new config folder should be.
+            self._write(layout["target"]["config"].parent, "blocker")
+
+            exit_code, output, _ = self._migrate(root, layout["environ"])
+
+            self.assertEqual(exit_code, 2)
+            self.assertEqual(output["error"]["code"], "MIGRATION_FAILED")
+            self.assertTrue(layout["legacy"]["config"].is_file())
+
+    def test_other_platforms_have_nothing_to_migrate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            exit_code, output, stderr = self._migrate(Path(temporary), {}, "linux")
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output["migration"], {"applicable": False, "files": []})
+        self.assertIn("只有 Windows", stderr)
+
+
+class Issue73ReportPrivacyTests(unittest.TestCase):
+    NOW = datetime(2099, 1, 1, 12, 0, 5, tzinfo=timezone.utc)
+    EXAMPLES = ROOT / "skills" / "commute-analyzer" / "examples"
+
+    def _example(self) -> tuple[dict[str, object], dict[str, object]]:
+        plan = json.loads((self.EXAMPLES / "plan-v2.json").read_text(encoding="utf-8"))
+        analysis = json.loads((self.EXAMPLES / "result-v2.json").read_text(encoding="utf-8"))
+        del analysis["outputs"]
+        return plan, analysis
+
+    def test_rerun_in_the_same_second_keeps_the_earlier_report(self) -> None:
+        plan, analysis = self._example()
+        with tempfile.TemporaryDirectory() as temporary:
+            output_dir = Path(temporary)
+            first = commute_analyzer.write_private_outputs(
+                analysis, plan, output_dir=output_dir, now=self.NOW
+            )
+            first_text = Path(first["json_report"]).read_text(encoding="utf-8")
+            changed = {**analysis, "status": "failure"}
+            second = commute_analyzer.write_private_outputs(
+                changed, plan, output_dir=output_dir, now=self.NOW
+            )
+
+            self.assertNotEqual(first["json_report"], second["json_report"])
+            self.assertNotEqual(first["markdown_report"], second["markdown_report"])
+            self.assertEqual(Path(first["json_report"]).read_text(encoding="utf-8"), first_text)
+            self.assertTrue(Path(first["json_report"]).name.startswith("20990101T120005Z-"))
+            self.assertTrue(Path(second["json_report"]).stem.endswith("-2"))
+            self.assertEqual(len(list(output_dir.iterdir())), 4)
+
+    def test_dependency_path_under_home_is_written_without_the_user_folder(self) -> None:
+        home = Path(tempfile.gettempdir()) / "example-user"
+        dependency = itinerary_dependency()
+        dependency["path"] = str(home / ".agents" / "skills" / "google-routes")
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"},
+            private_config(),
+            dependency,
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+
+        analysis = commute_analyzer.analyze_route_results(
+            plan, route_result_for_plan(plan), now=self.NOW, home=home
+        )
+
+        self.assertEqual(
+            analysis["dependency_path"],
+            str(Path("~") / ".agents" / "skills" / "google-routes"),
+        )
+        self.assertNotIn("example-user", json.dumps(analysis))
+
+    def test_dependency_path_outside_home_is_unchanged(self) -> None:
+        plan = commute_analyzer.build_plan(
+            {"schema_version": "1"},
+            private_config(),
+            itinerary_dependency(),
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+
+        analysis = commute_analyzer.analyze_route_results(
+            plan, route_result_for_plan(plan), now=self.NOW, home=Path("/home/example")
+        )
+
+        self.assertEqual(analysis["dependency_path"], "/opt/skills/google-routes")
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits; Windows uses profile ACLs")
+    def test_reports_ledger_and_created_folders_are_owner_only(self) -> None:
+        plan, analysis = self._example()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output_dir = root / "data" / "reports"
+            ledger = root / "data" / "usage.jsonl"
+            outputs = commute_analyzer.write_private_outputs(
+                analysis, plan, output_dir=output_dir, now=self.NOW
+            )
+            commute_analyzer.append_usage_ledger(plan, None, ledger_path=ledger, now=self.NOW)
+
+            def mode(path: Path) -> int:
+                return path.stat().st_mode & 0o777
+
+            self.assertEqual(mode(Path(outputs["json_report"])), 0o600)
+            self.assertEqual(mode(Path(outputs["markdown_report"])), 0o600)
+            self.assertEqual(mode(ledger), 0o600)
+            self.assertEqual(mode(output_dir), 0o700)
+            self.assertEqual(mode(root / "data"), 0o700)
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits; Windows uses profile ACLs")
+    def test_existing_open_ledger_is_tightened(self) -> None:
+        plan, _ = self._example()
+        with tempfile.TemporaryDirectory() as temporary:
+            ledger = Path(temporary) / "usage.jsonl"
+            ledger.write_text("", encoding="utf-8")
+            ledger.chmod(0o644)
+
+            commute_analyzer.append_usage_ledger(plan, None, ledger_path=ledger, now=self.NOW)
+
+            self.assertEqual(ledger.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(len(ledger.read_text(encoding="utf-8").splitlines()), 1)
 
 
 if __name__ == "__main__":

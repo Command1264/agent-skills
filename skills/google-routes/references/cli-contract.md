@@ -23,6 +23,17 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 與終點。每個 location 必須且只能使用 `address` 或 `place_id`；label 只供本機結果對應，
 不送給 Google。所有 object 都拒絕未知欄位。
 
+`requests` 超過 20 筆時，envelope 必須帶 `confirmed_request_count`，值等於 `requests` 的筆數；
+缺少、不是正整數或筆數不同時 exit `2`、`invalid_input`（`path` 為 `$.confirmed_request_count`），
+不讀取 credential、不呼叫 API。20 筆以下可省略；有提供時同樣必須等於筆數。這個欄位只代表
+呼叫者宣告使用者已確認該筆數，程式無法驗證使用者是否在場。`capabilities` 以
+`unconfirmed_request_limit: 20` 與 `request_confirmation_field: "confirmed_request_count"` 公開此規則。
+
+`departure_time` 必須是含 `Z` 或 `±HH:MM` offset 的 RFC 3339 日期時間（例如
+`2099-01-07T08:00:00+08:00`），且晚於現在；空白分隔、ISO basic 格式、省略秒數或沒有 offset 都回
+exit `2`、`invalid_input`。送給 Google 的是換算成 UTC 的 `Z` 字串（例如 `2099-01-07T00:00:00Z`），
+小數秒原樣保留。
+
 `DRIVE` 固定對應 `TRAFFIC_AWARE_OPTIMAL` 與 `BEST_GUESS`；`TWO_WHEELER` 固定對應
 `TRAFFIC_AWARE`，不傳送 `trafficModel`。兩者都只請求主要建議路線。
 
@@ -37,15 +48,56 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 - `partial_success`：至少一項成功或降級，且至少一項失敗。
 - `failure`：所有項目失敗。
 
+Google 依 proto3 JSON 規則省略值為 0 的欄位；route 或 leg 缺少 `distanceMeters` 時輸出
+`distance_meters: 0`，其他非負整數以外的值仍是 `invalid_provider_response`。
+
 每筆結果保留 `request_id`。兩個 profile 都不含 polyline、steps、viewport、route token、
 完整地址或完整 provider response。
+
+### 每筆結果的欄位
+
+`results` 的每一項是路線結果或錯誤結果，順序與 `requests` 相同。
+
+| 欄位 | 路線結果 | 錯誤結果 | 說明 |
+| --- | :---: | :---: | --- |
+| `request_id` | ✓ | ✓ | 與輸入相同 |
+| `status` | `success`／`degraded` | `error` | `degraded` 代表 Google 回傳了 fallback 路線 |
+| `travel_mode` | ✓ | ✓ | `DRIVE` 或 `TWO_WHEELER` |
+| `attempts` | ✓ | ✓ | 實際送出的 HTTP 次數，1–3 |
+| `distance_meters` | ✓ | | 整數；Google 省略時為 `0` |
+| `duration_seconds` | ✓ | | 含交通狀況的時間 |
+| `static_duration_seconds` | ✓ | | 不含交通狀況的時間 |
+| `warnings` | ✓ | | Google 回傳的警告文字 |
+| `fallback` | ✓ | | `{"routing_mode", "reason"}`，沒有 fallback 時為 `null` |
+| `origin_place_id`、`destination_place_id` | `summary` | | Google 回傳的 Place ID，可為 `null` |
+| `points` | `itinerary_summary` | | 依序的 `{"label", "place_id"}`，2–12 個 |
+| `legs` | `itinerary_summary` | | 每段 `{"from_label", "to_label", "distance_meters", "duration_seconds", "static_duration_seconds"}` |
+| `error` | | ✓ | `{"code", "message", "retryable", "http_status"?}` |
+
+## Error envelope
+
+exit `2` 時 stdout 是一個遵循 [`../schemas/error-v1.schema.json`](../schemas/error-v1.schema.json)
+的 error envelope：`{"schema_version": "1", "error": {"code", "message", "path"?}}`。`schema_version`
+是 error envelope 自己的版本，query v1 與 v2 都是 `"1"`。`path` 是 JSON path（`$` 開頭），
+`usage_error` 沒有 `path`。`message` 是給人看的繁體中文，不含 API key、地址或 provider 回應。
+
+| `code` | 情況 |
+| --- | --- |
+| `usage_error` | 命令不是 `capabilities`、`credentials path`／`check`／`set` 或 `query` |
+| `invalid_input` | stdin 不是 UTF-8 JSON，或 envelope 不符合 query schema |
+| `credential_file_not_found`、`credential_file_invalid`、`credential_file_not_regular`、`credential_file_permissions_unsafe`、`credential_file_too_large` | secret file 缺少或不安全，見 [`credentials.md`](credentials.md) |
+| `credential_interactive_required`、`credential_update_failed` | `credentials set` 無法在互動式終端建立或更新檔案 |
+| `legacy_api_key_environment_variable` | 仍設定已停用的 `GOOGLE_MAPS_API_KEY` |
+
+單筆 route 的錯誤不使用 error envelope，而是在 result envelope 的該筆結果中以 `status: "error"`
+回報。
 
 ## Exit codes
 
 | Code | 意義 |
 | ---: | --- |
-| `0` | 完整成功或 `capabilities` 成功 |
-| `2` | CLI 用法、JSON、schema 或 credential 錯誤 |
+| `0` | `query` 完整成功，或 `capabilities`、`credentials path`／`check`／`set` 成功 |
+| `2` | CLI 用法、JSON、schema 或 credential 錯誤；Python 低於 3.11 時任何命令都以此結束，stderr 為 `python_version_unsupported` 說明，stdout 為空 |
 | `3` | 降級或部分成功 |
 | `4` | 所有 route requests 在有限重試後失敗 |
 

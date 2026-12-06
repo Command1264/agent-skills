@@ -1,0 +1,8 @@
+{
+  "schema_version": "1",
+  "error": {
+    "code": "invalid_input",
+    "path": "$.requests[0].departure_time",
+    "message": "必須是未來時間"
+  }
+}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import stat
 import tempfile
@@ -213,6 +214,32 @@ class CredentialWriteTests(unittest.TestCase):
 
             self.assertEqual(context.exception.code, "credential_file_invalid")
             self.assertFalse(path.exists())
+
+    def test_non_ascii_key_is_rejected_when_read_and_when_written(self) -> None:
+        # HTTP headers are latin-1, so such a key used to crash at send time.
+        for key in ("AIza測試key", "AIza\u00e9key", "AIza\x7fkey"):
+            with self.subTest(key=key):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    path = root / "google-routes.toml"
+                    # json.dumps escapes match TOML basic-string escapes.
+                    path.write_text(
+                        f'schema_version = "1"\napi_key = {json.dumps(key)}\n',
+                        encoding="utf-8",
+                    )
+                    if os.name != "nt":
+                        path.chmod(0o600)
+                    with self.assertRaises(credentials.CredentialError) as read_error:
+                        credentials.load_credentials(path=path, environ={})
+                    target = root / "new.toml"
+                    with self.assertRaises(credentials.CredentialError) as write_error:
+                        credentials.write_credentials(
+                            path=target, api_key_reader=lambda _, k=key: k
+                        )
+                    self.assertFalse(target.exists())
+                self.assertEqual(read_error.exception.code, "credential_file_invalid")
+                self.assertEqual(write_error.exception.code, "credential_file_invalid")
+                self.assertNotIn(key, str(read_error.exception))
 
     def test_failed_atomic_replace_preserves_existing_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

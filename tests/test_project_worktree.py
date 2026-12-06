@@ -12,6 +12,24 @@ PWSH = shutil.which("pwsh")
 GIT = shutil.which("git")
 
 
+def pwsh_output_encoding():
+    """Return the codec PowerShell uses for redirected stdout and stderr.
+
+    PowerShell writes redirected output in the console code page, which is UTF-8
+    on CI but the OEM code page (such as cp950) on localized Windows machines.
+    """
+    if not PWSH:
+        return "utf-8"
+    result = subprocess.run(
+        [PWSH, "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding.CodePage"],
+        capture_output=True, encoding="ascii", check=True, timeout=30,
+    )
+    return f"cp{int(result.stdout.strip())}"
+
+
+PWSH_ENCODING = pwsh_output_encoding()
+
+
 class ProjectWorktreeTests(unittest.TestCase):
     def setUp(self):
         if not PWSH or not GIT:
@@ -41,7 +59,7 @@ class ProjectWorktreeTests(unittest.TestCase):
     def invoke(self, cwd, name="sample-task", *options, error=None, env=None):
         args = [PWSH, "-NoProfile", "-NonInteractive", "-File", str(SCRIPT),
                 "-Type", "feat", "-Name", name, *options]
-        result = subprocess.run(args, cwd=cwd, capture_output=True, encoding="utf-8",
+        result = subprocess.run(args, cwd=cwd, capture_output=True, encoding=PWSH_ENCODING,
                                 env=env or self.env, timeout=30)
         if error:
             self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -56,7 +74,7 @@ class ProjectWorktreeTests(unittest.TestCase):
             [PWSH, "-NoProfile", "-NonInteractive", "-Command",
              "$ErrorActionPreference = 'Stop'; "
              "& $env:WT_TEST_SCRIPT -Type feat -Name sample-task | ConvertTo-Json -Compress"],
-            cwd=cwd, capture_output=True, encoding="utf-8", timeout=30,
+            cwd=cwd, capture_output=True, encoding=PWSH_ENCODING, timeout=30,
             env={**self.env, "WT_TEST_SCRIPT": str(SCRIPT)},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -64,6 +82,17 @@ class ProjectWorktreeTests(unittest.TestCase):
 
     def snapshot(self, repo):
         return self.git(repo, "show-ref"), self.git(repo, "worktree", "list", "--porcelain", "-z")
+
+    def test_reads_non_ascii_powershell_output_in_host_encoding(self):
+        result = subprocess.run(
+            [PWSH, "-NoProfile", "-NonInteractive", "-Command",
+             "Write-Output $env:WT_TEST_TEXT; [Console]::Error.WriteLine($env:WT_TEST_TEXT)"],
+            capture_output=True, encoding=PWSH_ENCODING, timeout=30,
+            env={**self.env, "WT_TEST_TEXT": "示範 A"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "示範 A")
+        self.assertEqual(result.stderr.strip(), "示範 A")
 
     def test_preview_from_checkout_nested_and_linked_is_read_only(self):
         linked = self.root / "another location" / "linked"
