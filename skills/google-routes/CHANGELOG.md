@@ -6,6 +6,8 @@
 
 ### Added
 
+- error envelope 的 schema `schemas/error-v1.schema.json` 與範例；`cli-contract.md` 列出所有錯誤碼。
+  格式不變，原本只存在於程式中（#74）。
 - 付費請求硬上限：一次 `query` 超過 20 筆時，envelope 必須帶 `confirmed_request_count`，且等於實際
   request 數；否則 exit `2`、`invalid_input`，不讀取 credential、不呼叫 API。原本只有 SKILL.md
   要求確認，程式不會攔（#55）。
@@ -27,6 +29,8 @@
 
 ### Fixed
 
+- HTTP 錯誤回應（4xx、5xx、被拒絕的 redirect）讀完後關閉連線；原本留給垃圾回收，會出現
+  `ResourceWarning`（#74）。
 - Google 依 proto3 省略值為 0 的 `distanceMeters` 時，route 或 leg 改輸出 `distance_meters: 0`；
   原本整筆判為 `invalid_provider_response`（#71，未以真實回應重現）。
 
