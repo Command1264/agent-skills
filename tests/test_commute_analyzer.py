@@ -50,20 +50,35 @@ class CliEncodingTests(unittest.TestCase):
 
     def test_plan_cli_forces_utf8_when_parent_pipe_encoding_is_cp950(self) -> None:
         examples = ROOT / "skills" / "commute-analyzer" / "examples"
-        completed = subprocess.run(
-            [
-                sys.executable,
-                str(MODULE_PATH),
-                "plan",
-                "--config",
-                str(examples / "config-v2.json"),
-            ],
-            cwd=ROOT,
-            env={**os.environ, "PYTHONIOENCODING": "cp950:surrogateescape"},
-            input=(examples / "plan-request-v2.json").read_bytes(),
-            capture_output=True,
-            check=False,
-        )
+        with tempfile.TemporaryDirectory() as home:
+            # Only what Python needs to start: an inherited GOOGLE_ROUTES_SKILL_DIR,
+            # XDG_* or installed Skills under the real home must not change the result.
+            env = {
+                key: os.environ[key]
+                for key in ("PATH", "SYSTEMROOT", "WINDIR")
+                if key in os.environ
+            }
+            env.update(
+                {
+                    "HOME": home,
+                    "USERPROFILE": home,
+                    "PYTHONIOENCODING": "cp950:surrogateescape",
+                }
+            )
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(MODULE_PATH),
+                    "plan",
+                    "--config",
+                    str(examples / "config-v2.json"),
+                ],
+                cwd=ROOT,
+                env=env,
+                input=(examples / "plan-request-v2.json").read_bytes(),
+                capture_output=True,
+                check=False,
+            )
 
         self.assertEqual(
             completed.returncode,
