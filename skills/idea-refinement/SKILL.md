@@ -69,6 +69,9 @@ description: 以 idea-assessment 評估過的想法為原點，延伸出 3–5 �
    自己寫檔或印出 JSON 時一律用 UTF-8，遇到亂碼或 `NOT_UTF8` 時依 [文字編碼](references/storage.md#文字編碼) 處理。
    驗證失敗時依錯誤一次修正再重跑。輸出的 `warnings` 不為空時，修正分數或推薦，或在 `recommendation.reason`
    說明為什麼仍然這樣推薦。
+   報告的固定文字（章節標題、表頭、判決與信心標籤、`warnings`）預設為繁體中文。用其他語言寫 `refinement.json`
+   時，加上對應的 `--locale`（例如英文內容用 `--locale en`）；推薦版本的完整報告也會用同一種語言。設定檔的
+   `locale` 與環境變數 `COMMAND1264_SKILLS_LOCALE` 也能指定，見 [報告語言](references/storage.md#報告語言)。
    完成條件：`render` 成功，`warnings` 已處理。
 
 ## 回報

@@ -2,6 +2,24 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.1.0] - 2026-12-07
+
+### Added
+
+- 報告語言：`--locale <tag>`、環境變數 `COMMAND1264_SKILLS_LOCALE` 或設定檔的選填欄位 `locale` 選擇錯誤訊息、
+  `--help`、`warnings` 與報告固定文字的語言，支援 `zh-TW`（預設）與 `en`；`<html lang>` 跟著語言輸出。
+  選定非預設語言時，呼叫 idea-assessment 帶上同一個環境變數，推薦版本的完整報告也用同一種語言（#97）。
+- `capabilities` 新增 `locales` 與 `default_locale`。
+- 訊息檔 `locales/zh-TW.json`、`locales/en.json`，以及與 google-routes 相同的 `scripts/skill_i18n.py`。
+  安裝時需要 `locales/` 與整個 `scripts/` 資料夾。
+
+### Changed
+
+- 預設語言下的報告內容與 JSON 輸出不變；`report.html` 樣式表的全形＋／－改用 CSS escape 寫法，顯示相同。
+- 設定檔的 `locale` 不是非空字串時回 `INVALID_CONFIG`。
+- 讀 idea-assessment 的錯誤時改讀 stderr 最後一行，idea-assessment 先印語言警告時仍能取得錯誤訊息。
+- 腳本開頭把自己的資料夾加進 `sys.path`，以 `python -I` 執行時也能載入 `skill_i18n`。
+
 ## [1.0.1] - 2026-11-30
 
 ### Fixed
