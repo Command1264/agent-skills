@@ -1,0 +1,20 @@
+{
+  "error.apply_incomplete": "建立未完成。請核對目的地 {destination} 和分支 {branch} 後再重試。{message}",
+  "error.base_commit": "無法核對基線 commit。",
+  "error.branch_taken": "分支名稱已占用：{ref}",
+  "error.created_mismatch": "建立後的工作樹、分支或 HEAD 與預覽不符。",
+  "error.destination_exists": "目的地已存在：{path}",
+  "error.git_dir_mismatch": "目前目錄與主要 checkout 的 Git 資料不相符。",
+  "error.git_environment": "Git 環境變數 {variable} 會變更工作位置。請改用一般 Git 工作目錄執行。",
+  "error.git_failed": "Git 失敗（{code}）：{message}",
+  "error.main_not_repo": "主要 checkout 應位於專案的 repo/ 目錄：{path}",
+  "error.main_root": "無法確認主要 checkout 的根目錄。",
+  "error.no_main_checkout": "需要具備主要 checkout 的 Git 專案。",
+  "error.not_filesystem": "請從 Git 工作目錄執行。",
+  "error.redirected_directory": "請使用未經符號連結或 junction 重導的實體目錄：{path}",
+  "error.worktree_list": "無法辨識 Git 工作樹清單。",
+  "error.worktree_registered": "Git 已登記該工作樹：{path}",
+  "error.worktrees_case": "worktrees 目錄名稱有大小寫衝突：{path}",
+  "locale.catalog_invalid": "{locale} 的訊息檔無效，改用 {default}",
+  "locale.unsupported": "不支援語言 {requested}，改用 {default}。可用語言：{available}"
+}
