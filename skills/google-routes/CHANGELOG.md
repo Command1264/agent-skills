@@ -2,7 +2,7 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
-## [2.4.0] - 2026-12-08
+## [2.4.0] - 2026-12-07
 
 ### Deprecated
 
