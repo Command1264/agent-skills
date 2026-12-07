@@ -23,7 +23,7 @@ virtualization 可能讓 PowerShell 與 Python 看到相同字串、不同實體
 `%USERPROFILE%` 下的跨 runtime 路徑。
 
 若新 config 不存在且目前 runtime 看得到舊 `%APPDATA%` config，程式會暫時使用舊檔並輸出
-`legacy_windows_appdata_path` 警告。這是到 3.0 為止的過渡期；3.0 起不再讀取舊位置。
+`legacy_windows_appdata_path` 警告。這是過渡期；最早 2027-02-02 起的 major 版本不再讀取舊位置（規則見 #84）。
 
 使用者同意後執行：
 

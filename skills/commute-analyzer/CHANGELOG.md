@@ -2,6 +2,14 @@
 
 所有值得注意的變更都記錄在此。版本遵循 Semantic Versioning。
 
+## [2.3.1] - 2026-12-07
+
+### Changed
+
+- 舊 Windows `%APPDATA%` config 的 `legacy_windows_appdata_path` 警告，從「3.0 起不再讀取」改為寫明
+  日期：最早 2027-02-02 起的 major 版本不再讀取。在那之前照舊讀取並警告（#84）。
+- `schedule_mode: target_arrival` 佔位欄位最早 2027-02-02 起的 major 版本移除；在那之前照舊一律拒絕。
+
 ## [2.3.0] - 2026-12-07
 
 ### Added

@@ -155,7 +155,7 @@
   "smoke.temp_create_failed": "無法建立暫時的私人 smoke query",
   "smoke.temp_delete_failed": "無法刪除暫時的私人 smoke query",
   "storage.ledger_failed": "無法寫入 usage ledger",
-  "storage.legacy_config": "目前使用舊 Windows AppData config；3.0 起不再讀取舊位置。請告訴使用者，經同意後執行 config migrate 複製到新位置",
+  "storage.legacy_config": "目前使用舊 Windows AppData config；最早 {date} 起的 major 版本不再讀取舊位置。請告訴使用者，經同意後執行 config migrate 複製到新位置",
   "storage.migration_failed": "無法複製 {name}；舊檔未變動，請確認新位置可寫入後重試",
   "storage.output_dir_public": "--output-dir 必須在公開 repository 與 Skill 目錄外；報告含有地點名稱與通勤結果",
   "storage.report_failed": "無法寫入私人報告"

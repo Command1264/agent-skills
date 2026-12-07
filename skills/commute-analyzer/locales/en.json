@@ -155,7 +155,7 @@
   "smoke.temp_create_failed": "Cannot create the temporary private smoke query",
   "smoke.temp_delete_failed": "Cannot delete the temporary private smoke query",
   "storage.ledger_failed": "Cannot write the usage ledger",
-  "storage.legacy_config": "Using the old Windows AppData config; version 3.0 will stop reading the old location. Tell the user, and with their consent run config migrate to copy it to the new location",
+  "storage.legacy_config": "Using the old Windows AppData config; a major version released on or after {date} will stop reading the old location. Tell the user, and with their consent run config migrate to copy it to the new location",
   "storage.migration_failed": "Cannot copy {name}; the old file is unchanged. Check that the new location is writable and retry",
   "storage.output_dir_public": "--output-dir must be outside public repositories and Skill folders; reports contain place names and commute results",
   "storage.report_failed": "Cannot write the private report"

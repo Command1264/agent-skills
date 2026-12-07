@@ -6,6 +6,7 @@
   "cli.input_error": "Input error: {path}.",
   "cli.legacy_variable_still_set": "The secret file is valid, but the old environment variable must still be removed",
   "cli.locale_missing_value": "--locale needs a language tag, for example --locale en",
+  "cli.query_v1_deprecated": "query v1 is deprecated and may be removed on or after {date}; use query v2 (schema_version \"2\", profile \"itinerary_summary\", points).",
   "cli.usage": "Usage: google_routes.py [--locale <tag>] capabilities | credentials path|check|set | query",
   "cli.usage_hint": "Specify capabilities, credentials path|check|set, or query.",
   "cli.windows_acl_not_verified": "The file inherits the user-profile ACL; use icacls to check that no unauthorized account can read it",

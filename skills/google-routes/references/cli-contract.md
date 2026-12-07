@@ -36,7 +36,8 @@ Credential commands 與 `capabilities` 都不呼叫 Google API。`credentials se
 ## Query envelope
 
 直接起終點輸入遵循 [`../schemas/query-v1.schema.json`](../schemas/query-v1.schema.json)，
-並使用 `summary` profile。多站輸入遵循
+並使用 `summary` profile。query v1 已 deprecated：仍可執行，輸出不變，但 stderr 會多一行警告；
+最早 2027-02-02 起的 major 版本移除，請改用 2 個 points 的 v2。多站輸入遵循
 [`../schemas/query-v2.schema.json`](../schemas/query-v2.schema.json)，使用
 `itinerary_summary` profile，以 2–12 個 ordered points 表示起點、0–10 個固定順序 stopovers
 與終點。每個 location 必須且只能使用 `address` 或 `place_id`；label 只供本機結果對應，

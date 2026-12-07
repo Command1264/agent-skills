@@ -63,7 +63,7 @@ from commute_storage import (
 )
 
 
-SKILL_VERSION = "2.3.0"
+SKILL_VERSION = "2.3.1"
 CLI_CONTRACT_VERSION = "2.0.0"
 BILLED_FAILURE_EXIT_CODE = 5
 

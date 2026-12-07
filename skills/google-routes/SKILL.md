@@ -24,9 +24,9 @@ HTTP request，也不解析 Google 原始 response。
    自己的終端執行 `python scripts/google_routes.py credentials set`；不要要求使用者把 key 貼進
    對話、命令參數、Issue 或一般 log。格式、路徑與遷移方式見
    [`references/credentials.md`](references/credentials.md)。
-4. 直接起終點使用 [`schemas/query-v1.schema.json`](schemas/query-v1.schema.json) 與
-   `summary`；含中途停靠點，或需要每一點的 label 與逐段結果時，使用
-   [`schemas/query-v2.schema.json`](schemas/query-v2.schema.json) 與 `itinerary_summary`。
+4. 使用 [`schemas/query-v2.schema.json`](schemas/query-v2.schema.json) 與 `itinerary_summary`；
+   直接起終點就是只有 2 個 points 的 v2。query v1（`summary`）已 deprecated，仍可執行但會在
+   stderr 印出警告，最早 2027-02-02 起的 major 版本移除。
    query v2 每條路線必須有 2–12 個 ordered points，第一點是起點、最後一點是終點，
    中間最多 10 點且全部是固定順序 stopover。`rate_limit_qpm` 預設為 `60`。
    `request_id` 與 label 會出現在結果與 log 中，使用不含地址、人名的代號（例如 `r1`、`學校`）。

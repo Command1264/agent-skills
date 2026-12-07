@@ -25,6 +25,15 @@
 - 已發布的帶前綴 tag 和對應 Release 保留原樣。已固定至舊 tag 的安裝仍可重現；要改用整庫版本，
   須明確選擇新的 tag 安裝。決策背景見 [ADR 0011](../adr/0011-version-skill-library-releases.md)。
 
+## Deprecated 與移除
+
+- 要移除的功能或相容路徑，先在相容的版本加上執行時警告（stderr 或 `warnings`），寫明最早
+  移除日期，行為不變。只寫在 CHANGELOG 不算警告。
+- 最早移除日期 = 第一次發布該警告的日期 + 8 週。日期寫成程式常數，警告、文件與 CHANGELOG
+  使用同一個日期；發布日晚於預期時，同一次發布把日期往後調。
+- 過了最早移除日期，才在下一個 major 版本移除。不為了清理而發 major；有移除時才升 major。
+- 已 deprecated 的項目與日期記在追蹤 Issue（目前為 #84）。
+
 ## Release gate
 
 - 通過 Windows、Ubuntu、macOS 的相關 CI、Skill discovery、schema examples、unit tests、

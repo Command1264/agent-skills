@@ -19,7 +19,7 @@ description: 使用已安裝的 google-routes，將命名地點或臨時位置�
    更新指令，不自行安裝。
 2. 執行完全離線的 `config path` 與 `config check`。兩者只輸出安全 metadata。依結果處理：
    - **Windows 顯示 `legacy_windows_appdata_path`**（`migration_required: true`）：程式暫時使用舊
-     `%APPDATA%` config，3.0 起不再讀取。每次看到都要告訴使用者，並詢問是否執行
+     `%APPDATA%` config，最早 2027-02-02 起的 major 版本不再讀取。每次看到都要告訴使用者，並詢問是否執行
      `config migrate` 複製到新位置；使用者同意才執行，執行後再跑 `config check`。它不覆寫、
      不刪除檔案；舊檔由使用者確認後自行刪除。細節見
      [`references/private-data.md`](references/private-data.md)。
