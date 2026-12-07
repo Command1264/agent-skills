@@ -1,0 +1,20 @@
+{
+  "error.apply_incomplete": "Creation did not finish. Check the destination {destination} and the branch {branch}, then try again. {message}",
+  "error.base_commit": "Cannot verify the base commit.",
+  "error.branch_taken": "The branch name is already taken: {ref}",
+  "error.created_mismatch": "The created worktree, branch, or HEAD does not match the preview.",
+  "error.destination_exists": "The destination already exists: {path}",
+  "error.git_dir_mismatch": "The current directory does not share Git data with the main checkout.",
+  "error.git_environment": "The Git environment variable {variable} changes where Git works. Run from a normal Git working directory instead.",
+  "error.git_failed": "Git failed ({code}): {message}",
+  "error.main_not_repo": "The main checkout must be in the project's repo/ directory: {path}",
+  "error.main_root": "Cannot confirm the root directory of the main checkout.",
+  "error.no_main_checkout": "A Git project with a main checkout is required.",
+  "error.not_filesystem": "Run this from a Git working directory.",
+  "error.redirected_directory": "Use a real directory, not one redirected by a symbolic link or junction: {path}",
+  "error.worktree_list": "Cannot read the Git worktree list.",
+  "error.worktree_registered": "Git already has this worktree registered: {path}",
+  "error.worktrees_case": "The worktrees directory name has a case conflict: {path}",
+  "locale.catalog_invalid": "The message catalog for {locale} is invalid; using {default}",
+  "locale.unsupported": "Unsupported locale {requested}; using {default}. Available: {available}"
+}
