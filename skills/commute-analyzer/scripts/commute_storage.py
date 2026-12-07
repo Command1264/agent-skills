@@ -9,6 +9,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping, TextIO
+from commute_messages import _t
 
 from commute_common import (
     InputError,
@@ -39,7 +40,7 @@ def require_private_output_dir(output_dir: Path) -> None:
     if is_within(output_dir, public_source_boundary()):
         raise InputError(
             "PRIVATE_OUTPUT_REQUIRED",
-            "--output-dir 必須在公開 repository 與 Skill 目錄外；報告含有地點名稱與通勤結果",
+            _t("storage.output_dir_public"),
             "$command.output_dir",
         )
 
@@ -121,10 +122,7 @@ def resolve_private_config(
         warnings = [
             {
                 "code": "legacy_windows_appdata_path",
-                "message": (
-                    "目前使用舊 Windows AppData config；3.0 起不再讀取舊位置。"
-                    "請告訴使用者，經同意後執行 config migrate 複製到新位置"
-                ),
+                "message": _t("storage.legacy_config"),
             }
         ]
     return {
@@ -206,7 +204,7 @@ def _copy_without_overwrite(source: Path, destination: Path) -> bool:
 def _migration_error(source: Path) -> InputError:
     return InputError(
         "MIGRATION_FAILED",
-        f"無法複製 {source.name}；舊檔未變動，請確認新位置可寫入後重試",
+        _t("storage.migration_failed", name=source.name),
         "$migration",
     )
 
@@ -270,7 +268,7 @@ def write_private_outputs(
     except OSError as error:
         raise InputError(
             "PRIVATE_OUTPUT_FAILED",
-            "無法寫入私人報告",
+            _t("storage.report_failed"),
             "$outputs",
         ) from error
     return {
@@ -330,7 +328,7 @@ def append_usage_ledger(
     except OSError as error:
         raise InputError(
             "PRIVATE_OUTPUT_FAILED",
-            "無法寫入 usage ledger",
+            _t("storage.ledger_failed"),
             "$outputs.usage_ledger",
         ) from error
 
@@ -360,39 +358,51 @@ def _restrict_to_owner(path: Path, mode: int) -> None:
 
 def _render_markdown(analysis: Mapping[str, object]) -> str:
     lines = [
-        "# 預測通勤分析",
+        _t("report.title"),
         "",
-        "> 本報告使用未來 Routes API 預測樣本，不是歷史實際通勤紀錄。",
+        _t("report.disclaimer"),
         "",
     ]
     ranking = analysis.get("ranking")
     if isinstance(ranking, list) and ranking:
-        lines.extend(["## 機車通勤排名", ""])
+        lines.extend([_t("report.ranking_heading"), ""])
         for item in ranking:
             lines.append(
-                f"{item['rank']}. {_markdown_text(item['journey_label'])}："
-                f"每日來回平均 {_format_seconds(item['daily_round_trip_average_seconds'])}"
+                _t(
+                    "report.ranking_item",
+                    rank=item["rank"],
+                    label=_markdown_text(item["journey_label"]),
+                    duration=_format_seconds(item["daily_round_trip_average_seconds"]),
+                )
             )
         lines.append("")
-    lines.extend(["## 行程結果", ""])
+    lines.extend([_t("report.journeys_heading"), ""])
     for journey in analysis.get("journeys", []):
         lines.extend([f"### {_markdown_text(journey['journey_label'])}", ""])
         if not journey["ranking_eligible"]:
             reasons = journey.get("ranking_exclusion_reasons", [])
-            explanation = "、".join(str(reason) for reason in reasons)
-            lines.append(f"- 排名：不納入（{explanation}）")
+            explanation = _t("list.separator").join(_reason_text(reason) for reason in reasons)
+            lines.append(_t("report.excluded", reasons=explanation))
         for mode, mode_result in journey["modes"].items():
-            lines.append(f"- {mode}：{'完整' if mode_result['complete'] else '不完整'}")
+            if mode_result["complete"]:
+                lines.append(_t("report.mode_complete", mode=mode))
+            else:
+                lines.append(_t("report.mode_incomplete", mode=mode))
             statistics_value = mode_result["statistics"]
-            _append_markdown_statistics(lines, "去程", statistics_value["outbound"])
-            _append_markdown_statistics(lines, "回程", statistics_value["return"])
+            _append_markdown_statistics(lines, _t("report.outbound"), statistics_value["outbound"])
+            _append_markdown_statistics(lines, _t("report.return"), statistics_value["return"])
             _append_markdown_statistics(
-                lines, "每日來回", statistics_value["daily_round_trip"]
+                lines, _t("report.daily_round_trip"), statistics_value["daily_round_trip"]
             )
             if mode_result["weekly_total_seconds"] is not None:
-                lines.append(f"  - 每週合計：{_format_seconds(mode_result['weekly_total_seconds'])}")
                 lines.append(
-                    f"  - 四週月估算：{_format_seconds(mode_result['four_week_month_estimate_seconds'])}"
+                    _t("report.weekly_total", duration=_format_seconds(mode_result["weekly_total_seconds"]))
+                )
+                lines.append(
+                    _t(
+                        "report.four_week_estimate",
+                        duration=_format_seconds(mode_result["four_week_month_estimate_seconds"]),
+                    )
                 )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -409,13 +419,27 @@ def _append_markdown_statistics(
     if value is None:
         return
     lines.append(
-        f"  - {label}：平均 {_format_seconds(value['average_seconds'])}；"
-        f"中位數 {_format_seconds(value['median_seconds'])}；"
-        f"最短 {_format_seconds(value['minimum_seconds'])}；"
-        f"最長 {_format_seconds(value['maximum_seconds'])}"
+        _t(
+            "report.statistics",
+            label=label,
+            average=_format_seconds(value["average_seconds"]),
+            median=_format_seconds(value["median_seconds"]),
+            minimum=_format_seconds(value["minimum_seconds"]),
+            maximum=_format_seconds(value["maximum_seconds"]),
+        )
     )
 
 
 def _format_seconds(value: int | float) -> str:
     minutes = float(value) / 60
-    return f"{value} 秒（{minutes:.1f} 分鐘）"
+    return _t("report.duration", seconds=value, minutes=f"{minutes:.1f}")
+
+
+# ranking_exclusion_reasons stay in Traditional Chinese in the JSON result (data);
+# only the Markdown report shows them in the selected language.
+def _reason_text(reason: object) -> str:
+    if reason == "未要求機車模式":
+        return _t("report.reason.no_motorcycle")
+    if reason == "機車必要樣本不完整":
+        return _t("report.reason.motorcycle_incomplete")
+    return str(reason)

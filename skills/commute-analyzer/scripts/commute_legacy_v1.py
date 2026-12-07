@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Mapping
+from commute_messages import _t
 
 from commute_common import (
     InputError,
@@ -41,7 +42,7 @@ def _normalize_v1_inputs(
     if request.get("schedule_mode", "fixed_departure") != "fixed_departure":
         raise InputError(
             "UNSUPPORTED_SCHEDULE_MODE",
-            "v1 只支援 fixed_departure；target_arrival 尚未支援",
+            _t("input.v1_fixed_departure"),
             "$.schedule_mode",
         )
     # Imported here: commute_inputs imports this module to dispatch v1 inputs.
@@ -59,7 +60,7 @@ def _normalize_v1_inputs(
     ]
     additional = request.get("additional_companies", [])
     if not isinstance(additional, list):
-        raise InputError("INVALID_INPUT", "必須是 array", "$.additional_companies")
+        raise InputError("INVALID_INPUT", _t("input.array"), "$.additional_companies")
     for index, company_value in enumerate(additional):
         path = f"$.additional_companies[{index}]"
         companies.append(_validate_company(company_value, path))
@@ -71,7 +72,7 @@ def _normalize_v1_inputs(
         company_id = str(company["id"])
         if company_id in seen_company_ids:
             raise InputError(
-                "INVALID_INPUT", "company id 不得重複", f"{path}.id"
+                "INVALID_INPUT", _t("input.company_id_duplicate"), f"{path}.id"
             )
         seen_company_ids.add(company_id)
         company_label = _label(
@@ -82,7 +83,7 @@ def _normalize_v1_inputs(
         if company_label == home_label:
             raise InputError(
                 "DUPLICATE_POINT_LABEL",
-                "同一 direction 的 Point label 不得重複",
+                _t("input.point_label_duplicate"),
                 f"{path}.name",
             )
         outbound = [
@@ -144,13 +145,13 @@ def _validate_v1_config(config: Mapping[str, object]) -> dict[str, object]:
     }
     missing = sorted(required - config.keys())
     if missing:
-        raise InputError("INVALID_CONFIG", "缺少必要欄位", f"$config.{missing[0]}")
+        raise InputError("INVALID_CONFIG", _t("input.missing_field"), f"$config.{missing[0]}")
     if config["schema_version"] != "1":
-        raise InputError("INVALID_CONFIG", "schema_version 必須是 1", "$config.schema_version")
+        raise InputError("INVALID_CONFIG", _t("input.schema_version_1"), "$config.schema_version")
     home = _validate_endpoint(config["home"], "$config.home")
     companies_value = config["companies"]
     if not isinstance(companies_value, list) or not companies_value:
-        raise InputError("INVALID_CONFIG", "companies 必須是非空 array", "$config.companies")
+        raise InputError("INVALID_CONFIG", _t("input.companies_empty"), "$config.companies")
     companies = [
         _validate_company(item, f"$config.companies[{index}]")
         for index, item in enumerate(companies_value)
@@ -166,7 +167,7 @@ def _validate_v1_config(config: Mapping[str, object]) -> dict[str, object]:
         if _label(company["name"], name_path, "LEGACY_POINT_LABEL_INCOMPATIBLE") == home_label:
             raise InputError(
                 "DUPLICATE_POINT_LABEL",
-                "同一 direction 的 Point label 不得重複",
+                _t("input.point_label_duplicate"),
                 name_path,
             )
     _parse_utc_offset(config["utc_offset"], "$config.utc_offset")
@@ -195,7 +196,7 @@ def _validate_company(value: object, path: str) -> dict[str, object]:
     _reject_unknown(company, {"id", "name", "location"}, path)
     company_id = _nonempty_string(company.get("id"), f"{path}.id")
     if not SAFE_ID.fullmatch(company_id):
-        raise InputError("INVALID_INPUT", "id 必須是安全識別符", f"{path}.id")
+        raise InputError("INVALID_INPUT", _t("input.unsafe_id"), f"{path}.id")
     return {
         "id": company_id,
         "name": _nonempty_string(company.get("name"), f"{path}.name"),
@@ -210,6 +211,6 @@ def _reject_duplicate_company_ids(companies: list[dict[str, object]]) -> None:
         company_id = str(company["id"])
         if company_id in seen:
             raise InputError(
-                "INVALID_CONFIG", "company id 不得重複", f"$config.companies[{index}].id"
+                "INVALID_CONFIG", _t("input.company_id_duplicate"), f"$config.companies[{index}].id"
             )
         seen.add(company_id)

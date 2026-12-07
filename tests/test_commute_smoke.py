@@ -226,7 +226,7 @@ class CommuteSmokeTests(unittest.TestCase):
                 "schema_version": "2",
                 "smoke_test": {
                     "skill_name": "commute-analyzer",
-                    "skill_version": "2.2.0",
+                    "skill_version": "2.3.0",
                     "google_routes_skill_version": "2.1.0",
                     "status": "success",
                     "request_count": 2,

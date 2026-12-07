@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Mapping
+from commute_messages import _t
 
 from commute_common import (
     InputError,
@@ -33,7 +34,7 @@ def _normalize_planning_inputs(
     if request_version != config_version:
         raise InputError(
             "INCOMPATIBLE_INPUT_SCHEMA_VERSIONS",
-            "config 與 plan request 必須同為 schema version 1 或 2",
+            _t("input.schema_versions_match"),
             "$.schema_version",
         )
     if request_version == "1":
@@ -42,7 +43,7 @@ def _normalize_planning_inputs(
         return _normalize_v2_inputs(request, config)
     raise InputError(
         "INVALID_INPUT",
-        "schema_version 必須是 1 或 2",
+        _t("input.schema_version_1_or_2"),
         "$.schema_version",
     )
 
@@ -78,12 +79,12 @@ def _normalize_v2_inputs(
     if request.get("schedule_mode", "fixed_departure") != "fixed_departure":
         raise InputError(
             "UNSUPPORTED_SCHEDULE_MODE",
-            "v2 只支援 fixed_departure；target_arrival 尚未支援",
+            _t("input.v2_fixed_departure"),
             "$.schedule_mode",
         )
     journeys_value = request["journeys"]
     if not isinstance(journeys_value, list) or not journeys_value:
-        raise InputError("INVALID_INPUT", "journeys 必須是非空 array", "$.journeys")
+        raise InputError("INVALID_INPUT", _t("input.journeys_empty"), "$.journeys")
     journeys: list[dict[str, object]] = []
     journey_ids: set[str] = set()
     for index, item in enumerate(journeys_value):
@@ -100,7 +101,7 @@ def _normalize_v2_inputs(
         if journey_id in journey_ids:
             raise InputError(
                 "DUPLICATE_JOURNEY_ID",
-                "Commute Journey id 不得重複",
+                _t("input.journey_id_duplicate"),
                 f"{path}.id",
             )
         journey_ids.add(journey_id)
@@ -112,7 +113,7 @@ def _normalize_v2_inputs(
             if return_value["reverse_outbound"] is not True:
                 raise InputError(
                     "INVALID_RETURN_DEFINITION",
-                    "reverse_outbound 必須是 true",
+                    _t("input.reverse_outbound_true"),
                     f"{path}.return.reverse_outbound",
                 )
             return_points = [
@@ -126,7 +127,7 @@ def _normalize_v2_inputs(
         else:
             raise InputError(
                 "INVALID_RETURN_DEFINITION",
-                "return 必須且只能提供 points 或 reverse_outbound: true",
+                _t("input.return_one_of"),
                 f"{path}.return",
             )
         journeys.append(
@@ -167,9 +168,14 @@ def _validate_v2_config(config: Mapping[str, object]) -> dict[str, object]:
             "utc_offset",
             "outbound_departure_time",
             "return_departure_time",
+            "locale",
         },
         "$config",
     )
+    if "locale" in config and not (
+        isinstance(config["locale"], str) and config["locale"].strip()
+    ):
+        raise InputError("INVALID_CONFIG", _t("config.locale_type"), "$config.locale")
     _require_fields(
         config,
         {
@@ -184,11 +190,11 @@ def _validate_v2_config(config: Mapping[str, object]) -> dict[str, object]:
     )
     if config["schema_version"] != "2":
         raise InputError(
-            "INVALID_CONFIG", "schema_version 必須是 2", "$config.schema_version"
+            "INVALID_CONFIG", _t("input.schema_version_2"), "$config.schema_version"
         )
     locations_value = config["locations"]
     if not isinstance(locations_value, list):
-        raise InputError("INVALID_CONFIG", "必須是 array", "$config.locations")
+        raise InputError("INVALID_CONFIG", _t("input.array"), "$config.locations")
     locations: dict[str, dict[str, object]] = {}
     for index, item in enumerate(locations_value):
         path = f"$config.locations[{index}]"
@@ -204,7 +210,7 @@ def _validate_v2_config(config: Mapping[str, object]) -> dict[str, object]:
         if location_id in locations:
             raise InputError(
                 "DUPLICATE_LOCATION_ID",
-                "Named Location id 不得重複",
+                _t("input.location_id_duplicate"),
                 f"{path}.id",
             )
         locations[location_id] = {
@@ -249,7 +255,7 @@ def _resolve_points(
     value: object, path: str, locations: Mapping[str, dict[str, object]]
 ) -> list[dict[str, object]]:
     if not isinstance(value, list) or not 2 <= len(value) <= 12:
-        raise InputError("INVALID_INPUT", "points 必須包含 2 到 12 個項目", path)
+        raise InputError("INVALID_INPUT", _t("input.points_count"), path)
     points: list[dict[str, object]] = []
     labels: set[str] = set()
     for index, item in enumerate(value):
@@ -262,7 +268,7 @@ def _resolve_points(
             if location_id not in locations:
                 raise InputError(
                     "UNKNOWN_LOCATION_ID",
-                    "找不到 Named Location id",
+                    _t("input.location_id_unknown"),
                     f"{item_path}.location_id",
                 )
             source = locations[location_id]
@@ -280,14 +286,14 @@ def _resolve_points(
         else:
             raise InputError(
                 "INVALID_INPUT",
-                "Point 必須且只能使用 location_id，或 label 與 location",
+                _t("input.point_one_of"),
                 item_path,
             )
         label = str(resolved["label"])
         if label in labels:
             raise InputError(
                 "DUPLICATE_POINT_LABEL",
-                "同一 direction 的 Point label 不得重複",
+                _t("input.point_label_duplicate"),
                 f"{item_path}.label",
             )
         labels.add(label)
@@ -309,6 +315,6 @@ def _validate_config(value: object) -> dict[str, object]:
         raise
     raise InputError(
         "INVALID_CONFIG",
-        "schema_version 必須是 1 或 2",
+        _t("input.schema_version_1_or_2"),
         "$config.schema_version",
     )

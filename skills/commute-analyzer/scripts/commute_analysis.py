@@ -7,6 +7,7 @@ import statistics
 from datetime import datetime
 from pathlib import Path
 from typing import Mapping
+from commute_messages import _t
 
 from commute_common import (
     InputError,
@@ -67,7 +68,7 @@ def analyze_route_results(
     ):
         raise InputError(
             "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-            "google-routes itinerary result contract 不相容",
+            _t("result.itinerary_incompatible"),
             "$route_result",
         )
     if route.get("status") not in {
@@ -78,14 +79,14 @@ def analyze_route_results(
     }:
         raise InputError(
             "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-            "google-routes result status 不相容",
+            _t("result.status_incompatible"),
             "$route_result.status",
         )
     results_value = route.get("results")
     if not isinstance(results_value, list):
         raise InputError(
             "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-            "results 必須是 array",
+            _t("result.results_array"),
             "$route_result.results",
         )
     result_by_id: dict[str, tuple[int, dict[str, object]]] = {}
@@ -96,7 +97,7 @@ def analyze_route_results(
         if request_id in result_by_id:
             raise InputError(
                 "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-                "request_id 不得重複",
+                _t("result.request_id_duplicate"),
                 f"{path}.request_id",
             )
         result_by_id[request_id] = (index, result)
@@ -111,7 +112,7 @@ def analyze_route_results(
     if set(result_by_id) != expected_ids:
         raise InputError(
             "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-            "result request_id 集合與 plan 不一致",
+            _t("result.request_ids_mismatch"),
             "$route_result.results",
         )
 
@@ -124,14 +125,14 @@ def analyze_route_results(
         if provider.get("travel_mode") != sample.get("travel_mode"):
             raise InputError(
                 "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-                "result travel_mode 與 plan 不一致",
+                _t("result.travel_mode_mismatch"),
                 f"{result_path}.travel_mode",
             )
         attempts = provider.get("attempts")
         if type(attempts) is not int or not 1 <= attempts <= 3:
             raise InputError(
                 "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-                "attempts 必須是 1 到 3 的整數",
+                _t("result.attempts_range"),
                 f"{result_path}.attempts",
             )
         normalized: dict[str, object] = {
@@ -322,7 +323,7 @@ def _normalize_route_sample(
     ):
         raise InputError(
             "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-            "warnings 必須是 string array",
+            _t("result.warnings_array"),
             f"{result_path}.warnings",
         )
     fallback = _safe_fallback(provider.get("fallback"), result_path)
@@ -349,7 +350,7 @@ def _normalize_route_sample(
     ):
         raise InputError(
             "DEPENDENCY_LEG_MISMATCH",
-            "google-routes 的 route totals 與 legs 不一致",
+            _t("result.totals_mismatch"),
             f"{result_path}.legs",
         )
     return {
@@ -366,7 +367,7 @@ def _provider_number(value: object, path: str) -> int | float:
     if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
         raise InputError(
             "GOOGLE_ROUTES_RESULT_INCOMPATIBLE",
-            "route 數值必須是非負數",
+            _t("result.negative_value"),
             path,
         )
     return value
@@ -392,7 +393,7 @@ def _validate_provider_points(
     if not isinstance(value, list) or len(value) != len(expected_labels):
         raise InputError(
             "DEPENDENCY_LEG_MISMATCH",
-            "google-routes 的 Points 數量與 plan 不一致",
+            _t("result.points_count_mismatch"),
             f"{result_path}.points",
         )
     labels = []
@@ -402,7 +403,7 @@ def _validate_provider_points(
     if labels != expected_labels:
         raise InputError(
             "DEPENDENCY_LEG_MISMATCH",
-            "google-routes 的 Point labels 與 plan 不一致",
+            _t("result.point_labels_mismatch"),
             f"{result_path}.points",
         )
 
@@ -413,7 +414,7 @@ def _normalize_provider_legs(
     if not isinstance(value, list) or len(value) != len(expected_labels) - 1:
         raise InputError(
             "DEPENDENCY_LEG_MISMATCH",
-            "google-routes 的 legs 數量與 plan 不一致",
+            _t("result.legs_count_mismatch"),
             f"{result_path}.legs",
         )
     legs: list[dict[str, object]] = []
@@ -426,7 +427,7 @@ def _normalize_provider_legs(
         ):
             raise InputError(
                 "DEPENDENCY_LEG_MISMATCH",
-                "google-routes 的 leg labels 與 plan 不一致",
+                _t("result.leg_labels_mismatch"),
                 path,
             )
         legs.append(

@@ -13,6 +13,9 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+import skill_i18n
+from commute_messages import DEFAULT_LOCALE, MESSAGES, _t
+
 # Names below are also re-exported for tests and smoke_test.py, which load this file by path.
 from commute_analysis import (
     _route_query_from_plan,
@@ -60,7 +63,7 @@ from commute_storage import (
 )
 
 
-SKILL_VERSION = "2.2.0"
+SKILL_VERSION = "2.3.0"
 CLI_CONTRACT_VERSION = "2.0.0"
 BILLED_FAILURE_EXIT_CODE = 5
 
@@ -89,6 +92,8 @@ def capabilities() -> dict[str, object]:
         "default_confirmation_threshold": 20,
         "maximum_confirmation_threshold": MAXIMUM_CONFIRMATION_THRESHOLD,
         "maximum_plan_requests": MAXIMUM_PLAN_REQUESTS,
+        "locales": MESSAGES.available(),
+        "default_locale": DEFAULT_LOCALE,
     }
 
 
@@ -111,6 +116,72 @@ def _write_json(stream: TextIO, value: object) -> None:
 
 
 def run_cli(
+    argv: list[str],
+    *,
+    stdin: TextIO,
+    stdout: TextIO,
+    stderr: TextIO,
+    environ: Mapping[str, str],
+    home: Path | None = None,
+    platform_name: str | None = None,
+    **options: object,
+) -> int:
+    arguments, locale_option, locale_error = skill_i18n.split_locale_option(argv)
+    requested = skill_i18n.requested_locale(locale_option, environ) or _config_locale(
+        arguments, environ=environ, home=home, platform_name=platform_name
+    )
+    selected = MESSAGES.select(requested, lambda message: print(message, file=stderr))
+    if selected != DEFAULT_LOCALE:
+        # google-routes shows its own messages in the same language.
+        environ = {**environ, skill_i18n.LOCALE_ENVIRONMENT_VARIABLE: selected}
+    try:
+        if locale_error is not None:
+            return _write_usage_error(stdout, stderr, _t("cli.locale_missing_value"))
+        return _run_command(
+            arguments,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            environ=environ,
+            home=home,
+            platform_name=platform_name,
+            **options,
+        )
+    finally:
+        # Functions called directly after run_cli() (tests, smoke) get the default.
+        MESSAGES.select(None)
+
+
+def _config_locale(
+    arguments: list[str],
+    *,
+    environ: Mapping[str, str],
+    home: Path | None,
+    platform_name: str | None,
+) -> str | None:
+    """The config v2 locale, if a config can be read; never raises."""
+    try:
+        if len(arguments) == 3 and arguments[:2] == ["plan", "--config"]:
+            path = Path(arguments[2])
+        else:
+            path = Path(
+                resolve_private_config(
+                    platform_name=sys.platform if platform_name is None else platform_name,
+                    environ=environ,
+                    home=Path.home() if home is None else home,
+                )["path"]
+            )
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if isinstance(value, dict) and value.get("schema_version") == "2":
+        locale = value.get("locale")
+        if isinstance(locale, str) and locale:
+            return locale
+    return None
+
+
+def _run_command(
     argv: list[str],
     *,
     stdin: TextIO,
@@ -161,7 +232,7 @@ def run_cli(
         }
         _write_json(stdout, {"schema_version": "2", "config": metadata})
         _print_config_warnings(resolution, stderr)
-        print("私人通勤設定有效。", file=stderr)
+        print(_t("cli.config_valid"), file=stderr)
         return 0
     if argv == ["config", "migrate"]:
         try:
@@ -218,8 +289,7 @@ def run_cli(
         if config_resolution is not None:
             _print_config_warnings(config_resolution, stderr)
         print(
-            "計畫已建立，不會呼叫 Routes API："
-            f"{plan['preview']['request_count']} 筆 request。",
+            _t("cli.plan_created", count=plan["preview"]["request_count"]),
             file=stderr,
         )
         return 0
@@ -241,7 +311,7 @@ def run_cli(
                 if confirmed_plan_id != plan["plan_id"]:
                     raise InputError(
                         "PLAN_CONFIRMATION_REQUIRED",
-                        "request 數超過門檻；請以 --confirm-plan-id 確認同一個 plan_id",
+                        _t("cli.confirmation_required"),
                         "$.plan_id",
                     )
             dependency = _require_object(plan["dependency"], "$.dependency")
@@ -271,9 +341,7 @@ def run_cli(
                 # google-routes rejects input and credentials before any HTTP call.
                 raise InputError(
                     "GOOGLE_ROUTES_EXECUTION_FAILED",
-                    "google-routes query 拒絕執行（"
-                    + _dependency_error_code(query_stdout)
-                    + "）；未呼叫 Google API",
+                    _t("cli.query_rejected", code=_dependency_error_code(query_stdout)),
                     "$dependency",
                 )
         except InputError as error:
@@ -292,10 +360,12 @@ def run_cli(
             return _write_billed_error(error, stdout, stderr)
         _write_json(stdout, result)
         print(
-            "通勤分析完成："
-            f"{result['request_summary']['success']} 成功、"
-            f"{result['request_summary']['degraded']} 降級、"
-            f"{result['request_summary']['failed']} 失敗。",
+            _t(
+                "cli.run_summary",
+                success=result["request_summary"]["success"],
+                degraded=result["request_summary"]["degraded"],
+                failed=result["request_summary"]["failed"],
+            ),
             file=stderr,
         )
         return {"success": 0, "partial_success": 3, "failure": 4}[str(result["status"])]
@@ -323,7 +393,7 @@ def _finish_paid_run(
     if route_result is None:
         raise InputError(
             "GOOGLE_ROUTES_EXECUTION_FAILED",
-            "google-routes query 中途失敗，未回傳可分析結果",
+            _t("cli.query_crashed"),
             "$dependency",
         )
     analysis = analyze_route_results(plan, route_result, now=now, home=home)
@@ -334,15 +404,14 @@ def _finish_paid_run(
 
 def _print_migration_summary(migration: Mapping[str, object], stderr: TextIO) -> None:
     if not migration["applicable"]:
-        print("只有 Windows 的舊 AppData 位置需要遷移；未複製任何檔案。", file=stderr)
+        print(_t("cli.migration_not_applicable"), file=stderr)
         return
     files = migration["files"]
     assert isinstance(files, list)
     copied = sum(1 for item in files if item["status"] == "copied")
     skipped = sum(1 for item in files if item["status"] == "skipped_existing")
     print(
-        f"已複製 {copied} 個檔案，略過 {skipped} 個（新位置已有檔案，未覆寫）。"
-        "舊檔都保留；確認新位置可用後可自行刪除。請再執行 config check。",
+        _t("cli.migration_summary", copied=copied, skipped=skipped),
         file=stderr,
     )
 
@@ -354,15 +423,15 @@ def _parse_run_arguments(arguments: list[str]) -> tuple[str | None, str | None]:
     while index < len(arguments):
         option = arguments[index]
         if option not in {"--output-dir", "--confirm-plan-id"} or index + 1 >= len(arguments):
-            raise InputError("USAGE_ERROR", "run 參數無效", "$command")
+            raise InputError("USAGE_ERROR", _t("cli.run_arguments_invalid"), "$command")
         value = arguments[index + 1]
         if option == "--output-dir":
             if output_dir is not None:
-                raise InputError("USAGE_ERROR", "--output-dir 不得重複", "$command")
+                raise InputError("USAGE_ERROR", _t("cli.output_dir_repeated"), "$command")
             output_dir = value
         else:
             if confirmed_plan_id is not None:
-                raise InputError("USAGE_ERROR", "--confirm-plan-id 不得重複", "$command")
+                raise InputError("USAGE_ERROR", _t("cli.confirm_plan_id_repeated"), "$command")
             confirmed_plan_id = value
         index += 2
     return output_dir, confirmed_plan_id
@@ -380,7 +449,7 @@ def _write_input_error(error: InputError, stdout: TextIO, stderr: TextIO) -> int
             },
         },
     )
-    print(f"輸入或設定錯誤：{error.code}（{error.path}）。", file=stderr)
+    print(_t("cli.input_error", code=error.code, path=error.path), file=stderr)
     return 2
 
 
@@ -394,19 +463,21 @@ def _write_billed_error(error: InputError, stdout: TextIO, stderr: TextIO) -> in
                 "code": error.code,
                 "path": error.path,
                 "message": error.message
-                + "；已呼叫 Google Routes API，可能已計費，用量已記入 usage ledger，請勿直接重跑",
+                + _t("cli.billed_suffix"),
                 "billed": True,
             },
         },
     )
     print(
-        f"已呼叫付費 API 後失敗：{error.code}（{error.path}）。請先檢查原因，不要直接重跑。",
+        _t("cli.billed_error", code=error.code, path=error.path),
         file=stderr,
     )
     return BILLED_FAILURE_EXIT_CODE
 
 
-def _write_usage_error(stdout: TextIO, stderr: TextIO) -> int:
+def _write_usage_error(
+    stdout: TextIO, stderr: TextIO, message: str | None = None
+) -> int:
     _write_json(
         stdout,
         {
@@ -414,17 +485,11 @@ def _write_usage_error(stdout: TextIO, stderr: TextIO) -> int:
             "error": {
                 "code": "USAGE_ERROR",
                 "path": "$command",
-                "message": (
-                    "用法：commute_analyzer.py capabilities | config path | "
-                    "config check | config migrate | plan [--config PATH] | run"
-                ),
+                "message": _t("cli.usage") if message is None else message,
             },
         },
     )
-    print(
-        "請指定 capabilities、config path、config check、config migrate、plan 或 run。",
-        file=stderr,
-    )
+    print(_t("cli.usage_hint") if message is None else message, file=stderr)
     return 2
 
 
