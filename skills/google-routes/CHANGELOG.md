@@ -13,6 +13,11 @@
 - 訊息檔 `locales/zh-TW.json`、`locales/en.json`，以及載入程式 `scripts/skill_i18n.py`（之後其他
   Skill 會帶同一份）。安裝時需要 `locales/` 與整個 `scripts/` 資料夾。
 
+### Fixed
+
+- 以 `python -I` 執行 `google_routes.py` 或 `smoke_test.py` 時不再出現
+  `ModuleNotFoundError: No module named 'skill_i18n'`；入口腳本會先把自己的資料夾加進 `sys.path`。
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

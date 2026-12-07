@@ -10,6 +10,12 @@ import sys
 from pathlib import Path
 from typing import Mapping, TextIO
 
+# Let sibling modules import when this file is loaded by path or run with
+# python -I, which leaves the script directory off sys.path.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
 import google_routes
 import google_routes_credentials
 import skill_i18n
