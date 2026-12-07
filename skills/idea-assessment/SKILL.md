@@ -40,6 +40,9 @@ description: 評估使用者提出的產品、工具或專案想法是否值得�
    ```
    腳本驗證格式、來源連結與 `[n]` 引用，產生 `report.html`（主要交付物：單一檔案、離線可開、支援手機，右上角可切換自動／淺色／深色）、
    `report.md`（純文字備份）與 `chart.svg`。驗證失敗時依錯誤一次修正 JSON 再重跑。
+   報告的固定文字（章節標題、表頭、判決與信心標籤）預設為繁體中文。用其他語言寫 `assessment.json` 時，
+   加上對應的 `--locale`（例如英文內容用 `--locale en`），讓固定文字和內容同一種語言；設定檔的 `locale`
+   與環境變數 `COMMAND1264_SKILLS_LOCALE` 也能指定，見 [報告語言](references/storage.md#報告語言)。
    自己寫檔或印出 JSON 時一律用 UTF-8，遇到亂碼或 `NOT_UTF8` 時依 [文字編碼](references/storage.md#文字編碼) 處理。
    完成條件：`render` 成功，三個檔案都已產生。
 

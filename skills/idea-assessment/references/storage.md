@@ -19,10 +19,10 @@ python <skill>/scripts/idea_assessment.py path
 
 環境變數 `IDEA_ASSESSMENT_CONFIG` 可指定另一個設定檔；指向不存在的檔案時指令會停止並說明，而不是悄悄改用預設。
 
-設定檔格式（只接受這三個欄位，`output_root` 與 `theme` 都可省略）：
+設定檔格式（只接受這四個欄位，`output_root`、`theme` 與 `locale` 都可省略）：
 
 ```json
-{"schema_version": 1, "output_root": "D:/Notes/Ideas", "theme": "dark"}
+{"schema_version": 1, "output_root": "D:/Notes/Ideas", "theme": "dark", "locale": "en"}
 ```
 
 ## 報告主題
@@ -43,6 +43,24 @@ python <skill>/scripts/idea_assessment.py path
 使用者要求改預設位置或主題時，提供設定檔路徑與上面的格式，由使用者自己建立或修改；只想改這一份報告時
 用 `--output-dir` 或 `--theme`。`init` 只建立報告資料夾，不寫設定檔。每個想法一個 `<YYYY-MM-DD>-<slug>` 資料夾，已存在時 `init` 會拒絕，避免覆蓋舊評估；
 重新評估同一想法時換日期或 slug，讓新舊報告可以並排比較。
+
+## 報告語言
+
+每個指令都可加上 `--locale <tag>`（位置不限，也可寫成 `--locale=<tag>`）。錯誤訊息、`--help`，以及
+`report.html`、`report.md`、`chart.svg` 的固定文字（章節標題、表頭、判決、信心、競品類型與狀態、
+長條圖刻度預設值、主題切換鈕）依下列順序選擇語言：
+
+1. **本次參數** `--locale`。
+2. **環境變數** `COMMAND1264_SKILLS_LOCALE`（本 Skill 庫共用）。
+3. **設定檔** `locale`。設定檔讀不到時略過這一層，錯誤由指令本身回報。
+4. **預設** `zh-TW`。
+
+支援的語言列在 `capabilities` 的 `locales`（目前 `en`、`zh-TW`），預設值在 `default_locale`。語言代碼
+不分大小寫，`_` 等同 `-`；沒有完全相同的代碼時改用主要語言（`en-US` → `en`）。找不到對應語言時在
+stderr 先印一行警告，再改用預設語言照常執行。`--locale` 沒有值時回 `USAGE_ERROR`。不偵測作業系統語言。
+
+`assessment.json` 的內容由 Agent 撰寫，腳本不翻譯；`<html lang>` 跟著選定的語言（`zh-TW` 為
+`zh-Hant`，`en` 為 `en`）。語言不影響 error `code`、JSON 欄位、`schema_version` 或 exit code。
 
 ## 文字編碼
 

@@ -16,17 +16,28 @@ import sys
 from typing import Any
 from xml.sax.saxutils import escape
 
+# python -I (used by idea-refinement) leaves the script folder off sys.path.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import skill_i18n  # noqa: E402
+
 SCHEMA_VERSION = 1
-SKILL_VERSION = "1.1.0"
+SKILL_VERSION = "1.2.0"
 CLI_CONTRACT_VERSION = "1.0.0"
 APP_DIR = Path("command1264-skills") / "idea-assessment"
 CONFIG_ENV = "IDEA_ASSESSMENT_CONFIG"
-VERDICTS = {"pursue": "值得做", "validate-first": "先驗證", "pass": "不建議"}
-CONFIDENCE = {"high": "高", "medium": "中", "low": "低"}
+DEFAULT_LOCALE = "zh-TW"
+MESSAGES = skill_i18n.Messages(Path(__file__).resolve().parent.parent / "locales", DEFAULT_LOCALE)
+_t = MESSAGES.text
+# Values are message keys; the label is looked up when the report is written.
+VERDICTS = {"pursue": "verdict.pursue", "validate-first": "verdict.validate-first", "pass": "verdict.pass"}
+CONFIDENCE = {"high": "confidence.high", "medium": "confidence.medium", "low": "confidence.low"}
 KEY = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 COLORS = ("#c0392b", "#c0392b", "#e67e22", "#d4ac0d", "#58a55c", "#1e8449")
 THEMES = ("auto", "light", "dark")
-THEME_LABELS = {"auto": "自動", "light": "淺色", "dark": "深色"}
+THEME_LABELS = {"auto": "theme.auto", "light": "theme.light", "dark": "theme.dark"}
 PALETTES = {
     "light": {"bg": "#f6f8fa", "card": "#ffffff", "fg": "#1f2328", "muted": "#57606a", "line": "#d0d7de",
               "track": "#eaeef2", "pursue": "#1e8449", "validate-first": "#b7791f", "pass": "#c0392b", "link": "#0969da"},
@@ -69,14 +80,13 @@ def read_json(path: Path, what: str) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        raise CliError("FILE_NOT_FOUND", f"找不到{what}：{path}") from None
+        raise CliError("FILE_NOT_FOUND", _t("error.file_not_found", what=what, path=path)) from None
     except UnicodeDecodeError:
-        raise CliError("NOT_UTF8", f"{what}不是 UTF-8 編碼（{path}）：請用 UTF-8 重新存檔，"
-                       "例如 Python 寫檔時加上 encoding=\"utf-8\"") from None
+        raise CliError("NOT_UTF8", _t("error.not_utf8", what=what, path=path)) from None
     except (OSError, UnicodeError) as exc:
-        raise CliError("FILE_UNREADABLE", f"無法讀取{what} {path}：{exc}") from None
+        raise CliError("FILE_UNREADABLE", _t("error.file_unreadable", what=what, path=path, error=exc)) from None
     except json.JSONDecodeError as exc:
-        raise CliError("INVALID_JSON", f"{what}不是有效 JSON（{path} 第 {exc.lineno} 行）") from None
+        raise CliError("INVALID_JSON", _t("error.invalid_json", what=what, path=path, line=exc.lineno)) from None
 
 
 def config_location() -> tuple[Path, bool]:
@@ -84,24 +94,38 @@ def config_location() -> tuple[Path, bool]:
     config_path = Path(override).expanduser() if override else default_config_path()
     config_exists = config_path.is_file()
     if override and not config_exists:
-        raise CliError("CONFIG_NOT_FOUND", f"{CONFIG_ENV} 指向的設定檔不存在：{config_path}")
+        raise CliError("CONFIG_NOT_FOUND", _t("error.config_not_found", variable=CONFIG_ENV, path=config_path))
     return config_path, config_exists
 
 
 def load_config(config_path: Path) -> dict[str, Any]:
     """Read and validate every config field, so one bad value is reported whichever command runs."""
-    config = read_json(config_path, "設定檔")
+    config = read_json(config_path, _t("file.config"))
     if not isinstance(config, dict) or config.get("schema_version") != SCHEMA_VERSION:
-        raise CliError("INVALID_CONFIG", f"設定檔需為物件且 schema_version 為 {SCHEMA_VERSION}：{config_path}")
-    unknown = sorted(set(config) - {"schema_version", "output_root", "theme"})
+        raise CliError("INVALID_CONFIG", _t("error.config_shape", version=SCHEMA_VERSION, path=config_path))
+    unknown = sorted(set(config) - {"schema_version", "output_root", "theme", "locale"})
     if unknown:
-        raise CliError("INVALID_CONFIG", f"設定檔有未知欄位 {unknown}：{config_path}")
+        raise CliError("INVALID_CONFIG", _t("error.config_unknown", fields=unknown, path=config_path))
     value = config.get("output_root")
     if value is not None and (not isinstance(value, str) or not value.strip()):
-        raise CliError("INVALID_CONFIG", f"output_root 必須是非空字串：{config_path}")
+        raise CliError("INVALID_CONFIG", _t("error.output_root", path=config_path))
     if config.get("theme", "auto") not in THEMES:
-        raise CliError("INVALID_CONFIG", f"theme 必須是 {'、'.join(THEMES)} 之一：{config_path}")
+        raise CliError("INVALID_CONFIG", _t("error.theme", themes=_t("list.separator").join(THEMES), path=config_path))
+    locale = config.get("locale")
+    if locale is not None and (not isinstance(locale, str) or not locale.strip()):
+        raise CliError("INVALID_CONFIG", _t("error.locale", path=config_path))
     return config
+
+
+def config_locale() -> str | None:
+    """The config locale, if the config can be read; errors surface later in the command itself."""
+    try:
+        config_path, config_exists = config_location()
+        config = read_json(config_path, _t("file.config")) if config_exists else None
+    except CliError:
+        return None
+    value = config.get("locale") if isinstance(config, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def resolve_output_root(output_dir: str | None) -> dict[str, Any]:
@@ -134,7 +158,7 @@ def resolve_theme(theme: str | None) -> tuple[str, str]:
 def slugify(text: str) -> str:
     slug = re.sub(r"[\W_]+", "-", text.strip().lower()).strip("-")[:60].strip("-")
     if not slug:
-        raise CliError("INVALID_SLUG", "slug 去除符號後是空的，請改用含文字或數字的名稱")
+        raise CliError("INVALID_SLUG", _t("error.slug_empty"))
     return slug
 
 
@@ -147,16 +171,16 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     try:
         date = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
     except ValueError:
-        raise CliError("INVALID_DATE", f"--date 必須是 YYYY-MM-DD：{args.date}") from None
+        raise CliError("INVALID_DATE", _t("error.date", value=args.date)) from None
     folder = Path(resolved["output_root"]) / f"{date.isoformat()}-{slugify(args.slug)}"
     if folder.exists():
-        raise CliError("FOLDER_EXISTS", f"資料夾已存在，請換 slug 或日期：{folder}")
+        raise CliError("FOLDER_EXISTS", _t("error.folder_exists", path=folder))
     folder.mkdir(parents=True)
     return {**resolved, "folder": str(folder)}
 
 
-KINDS = {"open": "開源", "closed": "閉源", "platform": "平台內建", "workaround": "替代做法"}
-STATUSES = {"active": "活躍", "stale": "停滯", "shut-down": "已收掉", "unknown": "未確認"}
+KINDS = {"open": "kind.open", "closed": "kind.closed", "platform": "kind.platform", "workaround": "kind.workaround"}
+STATUSES = {"active": "status.active", "stale": "status.stale", "shut-down": "status.shut-down", "unknown": "status.unknown"}
 CITATION = re.compile(r"\[(\d+)\]")
 TOP_KEYS = {
     "schema_version", "idea", "date", "verdict", "verdict_reason", "scale_max", "axis_low_label",
@@ -177,25 +201,25 @@ class Checker:
 
     def obj(self, value: Any, where: str, required: set[str], optional: frozenset[str] = frozenset()) -> bool:
         if not isinstance(value, dict):
-            self.fail(where, "必須是物件")
+            self.fail(where, _t("check.object"))
             return False
         for key in sorted(set(value) - required - optional):
-            self.fail(f"{where}.{key}", "未知欄位")
+            self.fail(f"{where}.{key}", _t("check.unknown_field"))
         for key in sorted(required - set(value)):
-            self.fail(f"{where}.{key}", "缺少必要欄位")
+            self.fail(f"{where}.{key}", _t("check.missing_field"))
         return True
 
     def text(self, value: Any, where: str, max_len: int = 1000) -> None:
         if not isinstance(value, str) or not value.strip():
-            self.fail(where, "必須是非空字串")
+            self.fail(where, _t("check.nonempty_string"))
         elif len(value) > max_len:
-            self.fail(where, f"超過 {max_len} 字")
+            self.fail(where, _t("check.too_long", maximum=max_len))
         else:
             self.texts.append((where, value))
 
     def array(self, value: Any, where: str, minimum: int = 1) -> list[Any]:
         if not isinstance(value, list) or len(value) < minimum:
-            self.fail(where, f"必須是至少 {minimum} 項的陣列")
+            self.fail(where, _t("check.array", minimum=minimum))
             return []
         return value
 
@@ -205,13 +229,13 @@ class Checker:
 
     def url(self, value: Any, where: str) -> None:
         if not isinstance(value, str) or not re.match(r"^https?://[^\s\"'<>]+$", value):
-            self.fail(where, "url 必須是 http:// 或 https:// 開頭的網址")
+            self.fail(where, _t("check.url"))
 
     def date(self, value: Any, where: str) -> None:
         try:
             dt.date.fromisoformat(value)
         except (TypeError, ValueError):
-            self.fail(where, "date 必須是有效的 YYYY-MM-DD")
+            self.fail(where, _t("check.date"))
 
 
 def validate_assessment(data: Any) -> list[str]:
@@ -220,14 +244,14 @@ def validate_assessment(data: Any) -> list[str]:
     if not c.obj(data, "$", TOP_KEYS - optional, optional):
         return c.errors
     if data.get("schema_version") != SCHEMA_VERSION:
-        c.fail("$.schema_version", f"必須是 {SCHEMA_VERSION}")
+        c.fail("$.schema_version", _t("check.equals", value=SCHEMA_VERSION))
     c.text(data.get("idea"), "$.idea", 120)
     c.date(data.get("date"), "$.date")
     if data.get("verdict") not in VERDICTS:
-        c.fail("$.verdict", f"verdict 必須是 {sorted(VERDICTS)} 之一")
+        c.fail("$.verdict", _t("check.one_of", field="verdict", values=sorted(VERDICTS)))
     c.text(data.get("verdict_reason"), "$.verdict_reason", 300)
     if data.get("scale_max") != 5:
-        c.fail("$.scale_max", "必須是 5")
+        c.fail("$.scale_max", _t("check.equals", value=5))
     for key in sorted(optional & set(data)):
         c.text(data[key], f"$.{key}", 20)
     seen: set[str] = set()
@@ -237,24 +261,24 @@ def validate_assessment(data: Any) -> list[str]:
             continue
         key = item.get("key")
         if not isinstance(key, str) or not KEY.match(key):
-            c.fail(f"{where}.key", "必須是 kebab-case 字串")
+            c.fail(f"{where}.key", _t("check.kebab_case"))
         elif key in seen:
-            c.fail(f"{where}.key", f"重複的 {key}")
+            c.fail(f"{where}.key", _t("check.duplicate_key", key=key))
         seen.add(key if isinstance(key, str) else "")
         c.text(item.get("label"), f"{where}.label", 40)
         c.text(item.get("summary"), f"{where}.summary", 200)
         score = item.get("score")
         if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 5:
-            c.fail(f"{where}.score", "score 必須是 0 到 5 的整數")
+            c.fail(f"{where}.score", _t("check.score"))
         if item.get("confidence") not in CONFIDENCE:
-            c.fail(f"{where}.confidence", f"confidence 必須是 {sorted(CONFIDENCE)} 之一")
+            c.fail(f"{where}.confidence", _t("check.one_of", field="confidence", values=sorted(CONFIDENCE)))
     for index, item in enumerate(c.array(data.get("context"), "$.context")):
         where = f"$.context[{index}]"
         if c.obj(item, where, {"label", "value", "assumed"}):
             c.text(item.get("label"), f"{where}.label", 40)
             c.text(item.get("value"), f"{where}.value", 500)
             if not isinstance(item.get("assumed"), bool):
-                c.fail(f"{where}.assumed", "必須是 true 或 false")
+                c.fail(f"{where}.assumed", _t("check.boolean"))
     for index, item in enumerate(c.array(data.get("competitors"), "$.competitors")):
         where = f"$.competitors[{index}]"
         if not c.obj(item, where, {"name", "kind", "status", "price", "difference", "complaints"}, frozenset({"url"})):
@@ -263,9 +287,9 @@ def validate_assessment(data: Any) -> list[str]:
         if "url" in item:
             c.url(item["url"], f"{where}.url")
         if item.get("kind") not in KINDS:
-            c.fail(f"{where}.kind", f"kind 必須是 {sorted(KINDS)} 之一")
+            c.fail(f"{where}.kind", _t("check.one_of", field="kind", values=sorted(KINDS)))
         if item.get("status") not in STATUSES:
-            c.fail(f"{where}.status", f"status 必須是 {sorted(STATUSES)} 之一")
+            c.fail(f"{where}.status", _t("check.one_of", field="status", values=sorted(STATUSES)))
         for key in ("price", "difference", "complaints"):
             c.text(item.get(key), f"{where}.{key}", 300)
     c.texts_array(data.get("demand"), "$.demand")
@@ -299,9 +323,9 @@ def validate_assessment(data: Any) -> list[str]:
             continue
         source_id = item.get("id")
         if isinstance(source_id, bool) or not isinstance(source_id, int) or source_id < 1:
-            c.fail(f"{where}.id", "id 必須是正整數")
+            c.fail(f"{where}.id", _t("check.source_id"))
         elif source_id in ids:
-            c.fail(f"{where}.id", f"重複的 id {source_id}")
+            c.fail(f"{where}.id", _t("check.duplicate_id", id=source_id))
         else:
             ids.add(source_id)
         c.text(item.get("title"), f"{where}.title", 200)
@@ -310,7 +334,7 @@ def validate_assessment(data: Any) -> list[str]:
     for where, value in c.texts:
         for ref in CITATION.findall(value):
             if int(ref) not in ids:
-                c.fail(where, f"引用 [{ref}] 不在 sources 裡")
+                c.fail(where, _t("check.citation", ref=ref))
     return c.errors
 
 
@@ -319,10 +343,10 @@ def render_svg(data: dict[str, Any], theme: str = "auto") -> str:
     width = pad + label_w + track_w + 90 + pad
     rows = data["dimensions"]
     height = top + row_h * len(rows) + 44
-    low = data.get("axis_low_label", "不推薦")
-    high = data.get("axis_high_label", "推薦")
+    low = data.get("axis_low_label", _t("report.axis_low"))
+    high = data.get("axis_high_label", _t("report.axis_high"))
     x0 = pad + label_w
-    title = f"{data['idea']}：{VERDICTS[data['verdict']]}"
+    title = data["idea"] + _t("title.separator") + _t(VERDICTS[data["verdict"]])
     p = PALETTES["dark" if theme == "dark" else "light"]
     bg = p["bg"] if theme == "dark" else p["card"]
     dark = PALETTES["dark"]
@@ -343,7 +367,7 @@ def render_svg(data: dict[str, Any], theme: str = "auto") -> str:
             f'<rect class="track" x="{x0}" y="{y + 4}" width="{track_w}" height="22" rx="4" fill="{p["track"]}"/>',
             f'<rect class="bar" x="{x0}" y="{y + 4}" width="{bar_w:.1f}" height="22" rx="4" fill="{COLORS[item["score"]]}"/>',
             f'<text class="meta" x="{x0 + track_w + 10}" y="{y + 20}" font-size="13" fill="{p["muted"]}">'
-            f'{item["score"]}/{data["scale_max"]}・信心{CONFIDENCE[item["confidence"]]}</text>',
+            f'{escape(score_meta(item, data))}</text>',
         ]
     axis_y = top + row_h * len(rows) + 18
     parts += [
@@ -352,6 +376,11 @@ def render_svg(data: dict[str, Any], theme: str = "auto") -> str:
         "</svg>",
     ]
     return "\n".join(parts) + "\n"
+
+
+def score_meta(item: dict[str, Any], data: dict[str, Any]) -> str:
+    return _t("report.score_meta", score=item["score"], maximum=data["scale_max"],
+              confidence=_t(CONFIDENCE[item["confidence"]]))
 
 
 def strongest_and_weakest(data: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -405,8 +434,8 @@ header p{margin:0;color:var(--muted)}
 h2{font-size:1.15rem;margin:0}
 details>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center}
 details>summary::-webkit-details-marker{display:none}
-details>summary::after{content:"＋";color:var(--muted)}
-details[open]>summary::after{content:"－"}
+details>summary::after{content:"\\FF0B";color:var(--muted)}
+details[open]>summary::after{content:"\\FF0D"}
 details[open]>summary{margin-bottom:12px}
 .table-wrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.95rem}
@@ -432,22 +461,28 @@ def html_bars(data: dict[str, Any]) -> str:
         f'<div class="row"><span class="dim">{escape(d["label"])}</span>'
         f'<span class="track"><span class="bar" style="width:{100 * d["score"] / data["scale_max"]:.0f}%;'
         f'background:{COLORS[d["score"]]}"></span></span>'
-        f'<span class="val">{d["score"]}/{data["scale_max"]}・信心{CONFIDENCE[d["confidence"]]}</span></div>'
+        f'<span class="val">{escape(score_meta(d, data))}</span></div>'
         for d in data["dimensions"]
     )
-    low = escape(data.get("axis_low_label", "不推薦"))
-    high = escape(data.get("axis_high_label", "推薦"))
-    return (f'<div class="bars" role="img" aria-label="評分長條圖">{rows}</div>'
+    low = escape(data.get("axis_low_label", _t("report.axis_low")))
+    high = escape(data.get("axis_high_label", _t("report.axis_high")))
+    return (f'<div class="bars" role="img" aria-label="{escape(_t("report.bars_label"))}">{rows}</div>'
             f'<div class="axis"><span>← {low}</span><span>{high} →</span></div>')
 
 
 def html_theme_switch(theme: str) -> str:
     options = "".join(
         f'<label><input type="radio" name="theme" id="theme-{name}" value="{name}"'
-        + (" checked" if name == theme else "") + f">{THEME_LABELS[name]}</label>"
+        + (" checked" if name == theme else "") + f">{escape(_t(THEME_LABELS[name]))}</label>"
         for name in THEMES
     )
-    return f'<fieldset class="theme" aria-label="顯示主題">{options}</fieldset>'
+    return f'<fieldset class="theme" aria-label="{escape(_t("report.theme_label"))}">{options}</fieldset>'
+
+
+def extreme(key: str, labels: list[str]) -> str:
+    """The strongest/weakest line with the labels in bold; the template holds a {labels} placeholder."""
+    before, _, after = _t(key, labels="\0").partition("\0")
+    return f"{escape(before)}<b>{escape(_t('list.separator').join(labels))}</b>{escape(after)}"
 
 
 def render_html(data: dict[str, Any], theme: str = "auto") -> str:
@@ -455,18 +490,18 @@ def render_html(data: dict[str, Any], theme: str = "auto") -> str:
     strong, weak = strongest_and_weakest(data)
     dims = "".join(
         f"<tr><td>{escape(d['label'])}</td><td>{d['score']}/{data['scale_max']}</td>"
-        f"<td>{CONFIDENCE[d['confidence']]}</td><td>{html_text(d['summary'])}</td></tr>"
+        f"<td>{escape(_t(CONFIDENCE[d['confidence']]))}</td><td>{html_text(d['summary'])}</td></tr>"
         for d in data["dimensions"]
     )
     context = "".join(
         f"<dt>{escape(c['label'])}</dt><dd>{html_text(c['value'])}"
-        + (' <span class="assumed">（假設）</span>' if c["assumed"] else "") + "</dd>"
+        + (f' <span class="assumed">{escape(_t("report.assumed"))}</span>' if c["assumed"] else "") + "</dd>"
         for c in data["context"]
     )
     competitors = "".join(
         "<tr><td>"
         + (f'<a href="{escape(c["url"], {chr(34): "&quot;"})}" rel="noreferrer">{escape(c["name"])}</a>' if "url" in c else escape(c["name"]))
-        + f"</td><td>{KINDS[c['kind']]}</td><td>{STATUSES[c['status']]}</td><td>{html_text(c['price'])}</td>"
+        + f"</td><td>{escape(_t(KINDS[c['kind']]))}</td><td>{escape(_t(STATUSES[c['status']]))}</td><td>{html_text(c['price'])}</td>"
         f"<td>{html_text(c['difference'])}</td><td>{html_text(c['complaints'])}</td></tr>"
         for c in data["competitors"]
     )
@@ -475,43 +510,50 @@ def render_html(data: dict[str, Any], theme: str = "auto") -> str:
     exp = data["experiment"]
     gaps = data["research_gaps"]
     sources = "".join(
-        f'<li id="src-{s["id"]}" value="{s["id"]}">{escape(s["title"])}：'
+        f'<li id="src-{s["id"]}" value="{s["id"]}">{escape(s["title"])}{escape(_t("report.source_separator"))}'
         f'<a href="{escape(s["url"], {chr(34): "&quot;"})}" rel="noreferrer">{escape(s["url"])}</a>'
-        f'<span class="muted">（查閱 {s["accessed"]}）</span></li>'
+        f'<span class="muted">{escape(_t("report.accessed", date=s["accessed"]))}</span></li>'
         for s in sorted(data["sources"], key=lambda s: s["id"])
     )
+    head = lambda *keys: "".join(f"<th>{escape(_t(key))}</th>" for key in keys)
+    term = lambda key, value: f"<dt>{escape(_t(key))}</dt><dd>{value}</dd>"
     sections = [
-        html_section("評分依據", f'<div class="table-wrap"><table><thead><tr><th>面向</th><th>分數</th><th>信心</th>'
-                     f"<th>依據</th></tr></thead><tbody>{dims}</tbody></table></div>", False),
-        html_section("想法與假設", f"<dl>{context}</dl>", True),
-        html_section("競品與替代做法", '<div class="table-wrap"><table><thead><tr><th>名稱</th><th>類型</th><th>狀態</th>'
-                     f"<th>價格</th><th>差異</th><th>使用者抱怨</th></tr></thead><tbody>{competitors}</tbody></table></div>", True),
-        html_section("AI 替代風險", f"<dl><dt>通用 Agent</dt><dd>{html_text(risk['general_agent'])}</dd>"
-                     f"<dt>平台內建</dt><dd>{html_text(risk['platform'])}</dd>"
-                     f"<dt>價值所在</dt><dd>{html_text(risk['value'])}</dd></dl>", True),
-        html_section("最便宜的驗證實驗", f"<dl><dt>要驗證</dt><dd>{html_text(exp['hypothesis'])}</dd>"
-                     f"<dt>做法</dt><dd><ol>{''.join(f'<li>{html_text(m)}</li>' for m in exp['method'])}</ol></dd>"
-                     f"<dt>時間</dt><dd>{html_text(exp['duration'])}</dd><dt>成本</dt><dd>{html_text(exp['cost'])}</dd>"
-                     f"<dt>成功</dt><dd>{html_text(exp['success'])}</dd><dt>失敗</dt><dd>{html_text(exp['failure'])}</dd></dl>", True),
-        html_section("放棄條件", bullets(data["kill_criteria"]), True),
-        html_section("需求與趨勢", f"<h3>需求</h3>{bullets(data['demand'])}<h3>趨勢</h3>{bullets(data['trends'])}", False),
-        html_section("其他考量", "<dl>" + "".join(
+        html_section(_t("section.scores"), f'<div class="table-wrap"><table><thead><tr>'
+                     f'{head("col.dimension", "col.score", "col.confidence", "col.rationale")}'
+                     f"</tr></thead><tbody>{dims}</tbody></table></div>", False),
+        html_section(_t("section.context"), f"<dl>{context}</dl>", True),
+        html_section(_t("section.competitors"), '<div class="table-wrap"><table><thead><tr>'
+                     + head("col.name", "col.kind", "col.status", "col.price", "col.difference", "col.complaints")
+                     + f"</tr></thead><tbody>{competitors}</tbody></table></div>", True),
+        html_section(_t("section.ai_risk"), "<dl>" + term("risk.general_agent", html_text(risk["general_agent"]))
+                     + term("risk.platform", html_text(risk["platform"]))
+                     + term("risk.value", html_text(risk["value"])) + "</dl>", True),
+        html_section(_t("section.experiment"), "<dl>" + term("exp.hypothesis", html_text(exp["hypothesis"]))
+                     + term("exp.method", "<ol>" + "".join(f"<li>{html_text(m)}</li>" for m in exp["method"]) + "</ol>")
+                     + term("exp.duration", html_text(exp["duration"])) + term("exp.cost", html_text(exp["cost"]))
+                     + term("exp.success", html_text(exp["success"])) + term("exp.failure", html_text(exp["failure"]))
+                     + "</dl>", True),
+        html_section(_t("section.kill_criteria"), bullets(data["kill_criteria"]), True),
+        html_section(_t("section.demand_trends"), f"<h3>{escape(_t('report.demand'))}</h3>{bullets(data['demand'])}"
+                     f"<h3>{escape(_t('report.trends'))}</h3>{bullets(data['trends'])}", False),
+        html_section(_t("section.considerations"), "<dl>" + "".join(
             f"<dt>{escape(i['topic'])}</dt><dd>{html_text(i['note'])}</dd>" for i in data["considerations"]) + "</dl>", False),
-        html_section("調查缺口", "<dl>" + "".join(
+        html_section(_t("section.gaps"), "<dl>" + "".join(
             f"<dt>{escape(g['category'])}</dt><dd>{html_text(g['reason'])}</dd>" for g in gaps) + "</dl>"
-            if gaps else '<p class="muted">每個來源類別都已查過。</p>', False),
-        html_section("來源", f"<ol>{sources}</ol>", False),
+            if gaps else f'<p class="muted">{escape(_t("report.no_gaps"))}</p>', False),
+        html_section(_t("section.sources"), f"<ol>{sources}</ol>", False),
     ]
     title = escape(data["idea"])
     return (
         "<!doctype html>\n"
-        f'<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<html lang="{_t("html.lang")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{title}</title><style>{HTML_STYLE}</style></head><body><main>"
-        f"<header><div><h1>{title}</h1><p>想法評估・{data['date']}</p></div>{html_theme_switch(theme)}</header>"
-        f'<section class="card verdict" style="--v:var(--{verdict})"><div class="label">{VERDICTS[verdict]}</div>'
+        f"<header><div><h1>{title}</h1><p>{escape(_t('report.subtitle', date=data['date']))}</p></div>"
+        f"{html_theme_switch(theme)}</header>"
+        f'<section class="card verdict" style="--v:var(--{verdict})"><div class="label">{escape(_t(VERDICTS[verdict]))}</div>'
         f"<p>{html_text(data['verdict_reason'])}</p>"
-        f'<div class="extremes"><span>最強　<b>{escape("、".join(strong))}</b></span>'
-        f'<span>最弱　<b>{escape("、".join(weak))}</b></span></div></section>'
+        f'<div class="extremes"><span>{extreme("report.strongest", strong)}</span>'
+        f'<span>{extreme("report.weakest", weak)}</span></div></section>'
         f'<section class="card">{html_bars(data)}</section>'
         + "".join(sections)
         + "</main></body></html>\n"
@@ -523,51 +565,60 @@ def md_cell(text: str) -> str:
 
 
 def render_markdown(data: dict[str, Any]) -> str:
-    low = data.get("axis_low_label", "不推薦")
-    high = data.get("axis_high_label", "推薦")
+    low = data.get("axis_low_label", _t("report.axis_low"))
+    high = data.get("axis_high_label", _t("report.axis_high"))
     strong, weak = strongest_and_weakest(data)
+    join = _t("list.separator").join
+    item = lambda label, value: "- " + _t("md.item", label=label, value=value)
+    row = lambda *keys: "| " + " | ".join(_t(key) for key in keys) + " |"
     out = [
-        f"# {md_cell(data['idea'])}：{VERDICTS[data['verdict']]}", "",
-        f"評估日期：{data['date']}", "",
+        f"# {md_cell(data['idea'])}{_t('title.separator')}{_t(VERDICTS[data['verdict']])}", "",
+        _t("md.date", date=data["date"]), "",
         md_cell(data["verdict_reason"]), "",
-        f"最強：{md_cell('、'.join(strong))}　最弱：{md_cell('、'.join(weak))}", "",
-        "## 評分", "", "![評分長條圖](chart.svg)", "",
-        f"長條由左到右為 {md_cell(low)} → {md_cell(high)}（0–{data['scale_max']} 分）。", "",
-        "| 面向 | 長條 | 分數 | 信心 | 依據 |", "| --- | --- | --- | --- | --- |",
+        _t("md.extremes", strong=md_cell(join(strong)), weak=md_cell(join(weak))), "",
+        f"## {_t('section.chart')}", "", f"![{_t('report.bars_label')}](chart.svg)", "",
+        _t("md.axis", low=md_cell(low), high=md_cell(high), maximum=data["scale_max"]), "",
+        row("col.dimension", "col.bar", "col.score", "col.confidence", "col.rationale"), "| --- | --- | --- | --- | --- |",
     ]
     for d in data["dimensions"]:
         bar = "█" * (d["score"] * 2) + "░" * ((data["scale_max"] - d["score"]) * 2)
         out.append(f"| {md_cell(d['label'])} | `{bar}` | {d['score']}/{data['scale_max']} | "
-                   f"{CONFIDENCE[d['confidence']]} | {md_cell(d['summary'])} |")
-    out += ["", "## 想法與假設", ""]
-    out += [f"- {md_cell(c['label'])}：{md_cell(c['value'])}" + ("（假設）" if c["assumed"] else "") for c in data["context"]]
-    out += ["", "## 競品與替代做法", "", "| 名稱 | 類型 | 狀態 | 價格 | 差異 | 使用者抱怨 |", "| --- | --- | --- | --- | --- | --- |"]
+                   f"{_t(CONFIDENCE[d['confidence']])} | {md_cell(d['summary'])} |")
+    heading = lambda key: ["", f"## {_t(key)}", ""]
+    out += heading("section.context")
+    out += [item(md_cell(c["label"]), md_cell(c["value"])) + (_t("report.assumed") if c["assumed"] else "") for c in data["context"]]
+    out += heading("section.competitors")
+    out += [row("col.name", "col.kind", "col.status", "col.price", "col.difference", "col.complaints"), "| --- | --- | --- | --- | --- | --- |"]
     for c in data["competitors"]:
-        name = md_cell(c["name"]) + (f"（{c['url']}）" if "url" in c else "")
-        out.append(f"| {name} | {KINDS[c['kind']]} | {STATUSES[c['status']]} | {md_cell(c['price'])} | "
+        name = md_cell(c["name"]) + (_t("md.url", url=c["url"]) if "url" in c else "")
+        out.append(f"| {name} | {_t(KINDS[c['kind']])} | {_t(STATUSES[c['status']])} | {md_cell(c['price'])} | "
                    f"{md_cell(c['difference'])} | {md_cell(c['complaints'])} |")
     risk, exp = data["ai_risk"], data["experiment"]
-    out += ["", "## AI 替代風險", "", f"- 通用 Agent：{md_cell(risk['general_agent'])}",
-            f"- 平台內建：{md_cell(risk['platform'])}", f"- 價值所在：{md_cell(risk['value'])}",
-            "", "## 最便宜的驗證實驗", "", f"- 要驗證：{md_cell(exp['hypothesis'])}"]
-    out += [f"- 做法 {i}：{md_cell(m)}" for i, m in enumerate(exp["method"], 1)]
-    out += [f"- 時間：{md_cell(exp['duration'])}", f"- 成本：{md_cell(exp['cost'])}",
-            f"- 成功：{md_cell(exp['success'])}", f"- 失敗：{md_cell(exp['failure'])}", "", "## 放棄條件", ""]
-    out += [f"- {md_cell(k)}" for k in data["kill_criteria"]]
-    out += ["", "## 需求與趨勢", ""] + [f"- 需求：{md_cell(t)}" for t in data["demand"]] + [f"- 趨勢：{md_cell(t)}" for t in data["trends"]]
-    out += ["", "## 其他考量", ""] + [f"- {md_cell(i['topic'])}：{md_cell(i['note'])}" for i in data["considerations"]]
-    out += ["", "## 調查缺口", ""] + ([f"- {md_cell(g['category'])}：{md_cell(g['reason'])}" for g in data["research_gaps"]] or ["- 每個來源類別都已查過。"])
-    out += ["", "## 來源", ""] + [f"{s['id']}. {md_cell(s['title'])}：{s['url']}（查閱 {s['accessed']}）"
-                                  for s in sorted(data["sources"], key=lambda s: s["id"])]
+    out += heading("section.ai_risk")
+    out += [item(_t("risk.general_agent"), md_cell(risk["general_agent"])),
+            item(_t("risk.platform"), md_cell(risk["platform"])), item(_t("risk.value"), md_cell(risk["value"]))]
+    out += heading("section.experiment") + [item(_t("exp.hypothesis"), md_cell(exp["hypothesis"]))]
+    out += [item(_t("exp.method_step", number=i), md_cell(m)) for i, m in enumerate(exp["method"], 1)]
+    out += [item(_t("exp.duration"), md_cell(exp["duration"])), item(_t("exp.cost"), md_cell(exp["cost"])),
+            item(_t("exp.success"), md_cell(exp["success"])), item(_t("exp.failure"), md_cell(exp["failure"]))]
+    out += heading("section.kill_criteria") + [f"- {md_cell(k)}" for k in data["kill_criteria"]]
+    out += (heading("section.demand_trends") + [item(_t("report.demand"), md_cell(t)) for t in data["demand"]]
+            + [item(_t("report.trends"), md_cell(t)) for t in data["trends"]])
+    out += heading("section.considerations") + [item(md_cell(i["topic"]), md_cell(i["note"])) for i in data["considerations"]]
+    out += heading("section.gaps") + ([item(md_cell(g["category"]), md_cell(g["reason"])) for g in data["research_gaps"]]
+                                      or ["- " + _t("report.no_gaps")])
+    out += heading("section.sources") + [
+        f"{s['id']}. {md_cell(s['title'])}{_t('report.source_separator')}{s['url']}{_t('report.accessed', date=s['accessed'])}"
+        for s in sorted(data["sources"], key=lambda s: s["id"])]
     return "\n".join(out) + "\n"
 
 
 def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
     source = Path(args.assessment).expanduser().resolve()
-    data = read_json(source, "評估檔")
+    data = read_json(source, _t("file.assessment"))
     errors = validate_assessment(data)
     if errors:
-        raise CliError("INVALID_ASSESSMENT", "評估檔不符合 assessment-v1：" + "；".join(errors))
+        raise CliError("INVALID_ASSESSMENT", _t("error.invalid_assessment", errors=_t("list.problems").join(errors)))
     out = Path(args.output_dir).expanduser().resolve() if args.output_dir else source.parent
     theme, theme_source = resolve_theme(args.theme)
     out.mkdir(parents=True, exist_ok=True)
@@ -588,25 +639,29 @@ def cmd_capabilities(args: argparse.Namespace) -> dict[str, Any]:
         "cli_contract_version": CLI_CONTRACT_VERSION,
         "assessment_schema_versions": [str(SCHEMA_VERSION)],
         "commands": ["capabilities", "path", "init", "render"],
+        "locales": MESSAGES.available(),
+        "default_locale": DEFAULT_LOCALE,
     }
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="idea_assessment.py", description=__doc__)
+    # main() removes --locale before parsing; it is listed here only for --help.
+    parser.add_argument("--locale", help=_t("help.locale"))
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("capabilities", help="顯示 Skill 版本與 CLI 契約（離線）").set_defaults(func=cmd_capabilities)
-    path = sub.add_parser("path", help="顯示報告根目錄與其來源（離線）")
-    path.add_argument("--output-dir", help="本次使用的報告根目錄；相對路徑以目前目錄為準")
+    sub.add_parser("capabilities", help=_t("help.capabilities")).set_defaults(func=cmd_capabilities)
+    path = sub.add_parser("path", help=_t("help.path"))
+    path.add_argument("--output-dir", help=_t("help.output_root"))
     path.set_defaults(func=cmd_path)
-    init = sub.add_parser("init", help="建立 <日期>-<slug> 報告資料夾")
-    init.add_argument("--slug", required=True, help="想法的短名稱")
-    init.add_argument("--date", help="YYYY-MM-DD，預設今天")
-    init.add_argument("--output-dir", help="本次使用的報告根目錄；相對路徑以目前目錄為準")
+    init = sub.add_parser("init", help=_t("help.init"))
+    init.add_argument("--slug", required=True, help=_t("help.slug"))
+    init.add_argument("--date", help=_t("help.date"))
+    init.add_argument("--output-dir", help=_t("help.output_root"))
     init.set_defaults(func=cmd_init)
-    render = sub.add_parser("render", help="驗證 assessment.json 並產生 report.html、report.md 與 chart.svg")
-    render.add_argument("assessment", help="assessment-v1 JSON 檔")
-    render.add_argument("--output-dir", help="輸出資料夾，預設與 assessment.json 相同")
-    render.add_argument("--theme", choices=THEMES, help="報告開啟時的主題，覆蓋設定檔 theme；預設 auto（跟隨系統）")
+    render = sub.add_parser("render", help=_t("help.render"))
+    render.add_argument("assessment", help=_t("help.assessment"))
+    render.add_argument("--output-dir", help=_t("help.render_output"))
+    render.add_argument("--theme", choices=THEMES, help=_t("help.theme"))
     render.set_defaults(func=cmd_render)
     return parser
 
@@ -615,8 +670,15 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    args = build_parser().parse_args(argv)
+    arguments, locale_option, locale_error = skill_i18n.split_locale_option(
+        sys.argv[1:] if argv is None else argv
+    )
+    requested = skill_i18n.requested_locale(locale_option, os.environ) or config_locale()
+    MESSAGES.select(requested, lambda message: print(message, file=sys.stderr))
     try:
+        if locale_error is not None:
+            raise CliError("USAGE_ERROR", _t("error.locale_missing_value"))
+        args = build_parser().parse_args(arguments)
         result = args.func(args)
     except CliError as exc:
         print(json.dumps({"error": {"code": exc.code, "message": str(exc)}}, ensure_ascii=False), file=sys.stderr)
@@ -624,6 +686,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(json.dumps({"error": {"code": "OS_ERROR", "message": str(exc)}}, ensure_ascii=False), file=sys.stderr)
         return 2
+    finally:
+        MESSAGES.select(None)
     print(json.dumps(result, ensure_ascii=False))
     return 0
 
