@@ -41,14 +41,34 @@
 | macOS | `~/Library/Application Support/command1264-skills/idea-refinement/config.json` |
 | Linux | `${XDG_CONFIG_HOME:-~/.config}/command1264-skills/idea-refinement/config.json` |
 
-環境變數 `IDEA_REFINEMENT_CONFIG` 可指定另一個設定檔；指向不存在的檔案時指令會停止。設定檔只接受：
+環境變數 `IDEA_REFINEMENT_CONFIG` 可指定另一個設定檔；指向不存在的檔案時指令會停止。設定檔只接受下列
+欄位，`theme` 與 `locale` 都可省略：
 
 ```json
-{"schema_version": 1, "theme": "dark"}
+{"schema_version": 1, "theme": "dark", "locale": "en"}
 ```
 
 使用者要求改預設主題時，提供設定檔路徑與上面的格式，由使用者自己建立或修改；只改這一份報告時用 `--theme`。
 推薦版本的完整報告由 idea-assessment 產生，主題跟著 idea-assessment 自己的設定。
+
+## 報告語言
+
+每個指令都可加上 `--locale <tag>`（位置不限，也可寫成 `--locale=<tag>`）。錯誤訊息、`--help`、`render` 輸出的
+`warnings`，以及 `report.html`、`report.md`、`chart.svg` 的固定文字依下列順序選擇語言：
+
+1. **本次參數** `--locale`。
+2. **環境變數** `COMMAND1264_SKILLS_LOCALE`（本 Skill 庫共用）。
+3. **設定檔** `locale`。設定檔讀不到時略過這一層，錯誤由指令本身回報。
+4. **預設** `zh-TW`。
+
+支援的語言列在 `capabilities` 的 `locales`（目前 `en`、`zh-TW`），預設值在 `default_locale`。語言代碼
+不分大小寫，`_` 等同 `-`；沒有完全相同的代碼時改用主要語言（`en-US` → `en`）。找不到對應語言時在
+stderr 先印一行警告，再改用預設語言照常執行。`--locale` 沒有值時回 `USAGE_ERROR`。不偵測作業系統語言。
+
+選定的語言不是預設語言時，呼叫 idea-assessment 會帶上 `COMMAND1264_SKILLS_LOCALE`，推薦版本的完整報告
+因此使用同一種語言（idea-assessment 1.2.0 以上支援；更早的版本會忽略）。`refinement.json` 的內容由 Agent
+撰寫，腳本不翻譯；`<html lang>` 跟著選定的語言。語言不影響 error `code`、JSON 欄位、`schema_version` 或
+exit code。
 
 ## 文字編碼
 
