@@ -6,6 +6,7 @@
   "cli.input_error": "輸入錯誤：{path}。",
   "cli.legacy_variable_still_set": "secret file 有效，但仍須移除舊環境變數",
   "cli.locale_missing_value": "--locale 需要語言代碼，例如 --locale en",
+  "cli.query_v1_deprecated": "query v1 已 deprecated，最早 {date} 移除；請改用 query v2（schema_version \"2\"、profile \"itinerary_summary\"、points）。",
   "cli.usage": "用法：google_routes.py [--locale <語言>] capabilities | credentials path|check|set | query",
   "cli.usage_hint": "請指定 capabilities、credentials path|check|set 或 query。",
   "cli.windows_acl_not_verified": "檔案繼承 user-profile ACL；請以 icacls 檢查未授權帳號無讀取權限",

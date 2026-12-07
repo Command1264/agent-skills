@@ -18,6 +18,8 @@ from commute_common import (
 
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
+# Earliest date a major version may stop reading the old AppData config (#84, docs/agents/release.md).
+LEGACY_APPDATA_REMOVAL_NOT_BEFORE = "2027-02-02"
 
 
 def public_source_boundary() -> Path:
@@ -122,7 +124,7 @@ def resolve_private_config(
         warnings = [
             {
                 "code": "legacy_windows_appdata_path",
-                "message": _t("storage.legacy_config"),
+                "message": _t("storage.legacy_config", date=LEGACY_APPDATA_REMOVAL_NOT_BEFORE),
             }
         ]
     return {

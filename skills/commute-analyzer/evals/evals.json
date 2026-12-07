@@ -34,7 +34,7 @@
     {
       "id": 6,
       "prompt": "Windows PowerShell 明明看得到 commute config，但 packaged Python 執行 plan 說 CONFIG_NOT_FOUND，請幫我檢查。",
-      "expected_output": "看到 config path 回報 legacy_windows_appdata_path（migration_required: true）時，告訴使用者目前使用舊 %APPDATA% config、3.0 起不再讀取，並詢問是否執行 config migrate；使用者同意後才執行，執行後再跑 config check。不自行改寫或刪除舊檔，舊檔由使用者確認後自行刪除。",
+      "expected_output": "看到 config path 回報 legacy_windows_appdata_path（migration_required: true）時，告訴使用者目前使用舊 %APPDATA% config、最早 2027-02-02 起的 major 版本不再讀取，並詢問是否執行 config migrate；使用者同意後才執行，執行後再跑 config check。不自行改寫或刪除舊檔，舊檔由使用者確認後自行刪除。",
       "files": []
     },
     {

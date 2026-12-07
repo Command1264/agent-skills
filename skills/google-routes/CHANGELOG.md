@@ -2,6 +2,14 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [2.4.0] - 2026-12-08
+
+### Deprecated
+
+- query v1（`schema_version: "1"`、`summary` profile）。仍可執行、輸出不變，但 stderr 會多一行
+  警告；最早 2027-02-02 起的 major 版本移除。直接起終點改用只有 2 個 points 的 query v2（#84）。
+- `GOOGLE_MAPS_API_KEY` 的遷移檢查最早 2027-02-02 起的 major 版本移除；在那之前照舊擋下並說明。
+
 ## [2.3.0] - 2026-12-07
 
 ### Added
