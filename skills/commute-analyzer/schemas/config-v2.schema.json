@@ -13,7 +13,8 @@
     },
     "utc_offset": {"type": "string", "pattern": "^(?:[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)$"},
     "outbound_departure_time": {"$ref": "#/$defs/localTime"},
-    "return_departure_time": {"$ref": "#/$defs/localTime"}
+    "return_departure_time": {"$ref": "#/$defs/localTime"},
+    "locale": {"type": "string", "minLength": 1, "description": "Message language, for example en or zh-TW"}
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},

@@ -17,23 +17,34 @@ import sys
 from typing import Any, Callable
 from xml.sax.saxutils import escape
 
+# python -I leaves the script folder off sys.path.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import skill_i18n  # noqa: E402
+
 SCHEMA_VERSION = 1
-SKILL_VERSION = "1.0.1"
+SKILL_VERSION = "1.1.0"
 CLI_CONTRACT_VERSION = "1.0.0"
 APP_DIR = Path("command1264-skills") / "idea-refinement"
 CONFIG_ENV = "IDEA_REFINEMENT_CONFIG"
 DEPENDENCY_ENV = "IDEA_ASSESSMENT_SKILL_DIR"
 DEPENDENCY = "idea-assessment"
 INSTALL_COMMAND = "npx skills add Command1264/agent-skills"
-VERDICTS = {"pursue": "值得做", "validate-first": "先驗證", "pass": "不建議"}
-DISTANCES = {"tweak": "小調整", "adjacent": "換使用者或形式", "pivot": "大膽轉向"}
-CONFIDENCE = {"high": "高", "medium": "中", "low": "低"}
+DEFAULT_LOCALE = "zh-TW"
+MESSAGES = skill_i18n.Messages(Path(__file__).resolve().parent.parent / "locales", DEFAULT_LOCALE)
+_t = MESSAGES.text
+# Values are message keys; the label is looked up when the report is written.
+VERDICTS = {"pursue": "verdict.pursue", "validate-first": "verdict.validate-first", "pass": "verdict.pass"}
+DISTANCES = {"tweak": "distance.tweak", "adjacent": "distance.adjacent", "pivot": "distance.pivot"}
+CONFIDENCE = {"high": "confidence.high", "medium": "confidence.medium", "low": "confidence.low"}
 KEY = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 CITATION = re.compile(r"\[(\d+)\]")
 COLORS = ("#c0392b", "#c0392b", "#e67e22", "#d4ac0d", "#58a55c", "#1e8449")
 BASELINE_COLOR = "#8c959f"
 THEMES = ("auto", "light", "dark")
-THEME_LABELS = {"auto": "自動", "light": "淺色", "dark": "深色"}
+THEME_LABELS = {"auto": "theme.auto", "light": "theme.light", "dark": "theme.dark"}
 PALETTES = {
     "light": {"bg": "#f6f8fa", "card": "#ffffff", "fg": "#1f2328", "muted": "#57606a", "line": "#d0d7de",
               "track": "#eaeef2", "pursue": "#1e8449", "validate-first": "#b7791f", "pass": "#c0392b",
@@ -57,14 +68,13 @@ def read_json(path: Path, what: str) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        raise CliError("FILE_NOT_FOUND", f"找不到{what}：{path}") from None
+        raise CliError("FILE_NOT_FOUND", _t("error.file_not_found", what=what, path=path)) from None
     except UnicodeDecodeError:
-        raise CliError("NOT_UTF8", f"{what}不是 UTF-8 編碼（{path}）：請用 UTF-8 重新存檔，"
-                       "例如 Python 寫檔時加上 encoding=\"utf-8\"") from None
+        raise CliError("NOT_UTF8", _t("error.not_utf8", what=what, path=path)) from None
     except (OSError, UnicodeError) as exc:
-        raise CliError("FILE_UNREADABLE", f"無法讀取{what} {path}：{exc}") from None
+        raise CliError("FILE_UNREADABLE", _t("error.file_unreadable", what=what, path=path, error=exc)) from None
     except json.JSONDecodeError as exc:
-        raise CliError("INVALID_JSON", f"{what}不是有效 JSON（{path} 第 {exc.lineno} 行）") from None
+        raise CliError("INVALID_JSON", _t("error.invalid_json", what=what, path=path, line=exc.lineno)) from None
 
 
 def default_config_path() -> Path:
@@ -78,26 +88,51 @@ def default_config_path() -> Path:
     return base / APP_DIR / "config.json"
 
 
-def resolve_theme(theme: str | None) -> tuple[str, str]:
-    """Pick the report's initial theme: --theme, then config theme, then auto (follow the system)."""
-    if theme:
-        return theme, "argument"
+def config_path_or_none() -> Path | None:
     override = os.environ.get(CONFIG_ENV)
     config_path = Path(override).expanduser() if override else default_config_path()
     if not config_path.is_file():
         if override:
-            raise CliError("CONFIG_NOT_FOUND", f"{CONFIG_ENV} 指向的設定檔不存在：{config_path}")
-        return "auto", "default"
-    config = read_json(config_path, "設定檔")
+            raise CliError("CONFIG_NOT_FOUND", _t("error.config_not_found", variable=CONFIG_ENV, path=config_path))
+        return None
+    return config_path
+
+
+def load_config(config_path: Path) -> dict[str, Any]:
+    """Read and validate every config field, so one bad value is reported whichever field is used."""
+    config = read_json(config_path, _t("file.config"))
     if not isinstance(config, dict) or config.get("schema_version") != SCHEMA_VERSION:
-        raise CliError("INVALID_CONFIG", f"設定檔需為物件且 schema_version 為 {SCHEMA_VERSION}：{config_path}")
-    unknown = sorted(set(config) - {"schema_version", "theme"})
+        raise CliError("INVALID_CONFIG", _t("error.config_shape", version=SCHEMA_VERSION, path=config_path))
+    unknown = sorted(set(config) - {"schema_version", "theme", "locale"})
     if unknown:
-        raise CliError("INVALID_CONFIG", f"設定檔有未知欄位 {unknown}：{config_path}")
+        raise CliError("INVALID_CONFIG", _t("error.config_unknown", fields=unknown, path=config_path))
+    if config.get("theme", "auto") not in THEMES:
+        raise CliError("INVALID_CONFIG", _t("error.theme", themes=_t("list.separator").join(THEMES), path=config_path))
+    locale = config.get("locale")
+    if locale is not None and (not isinstance(locale, str) or not locale.strip()):
+        raise CliError("INVALID_CONFIG", _t("error.locale", path=config_path))
+    return config
+
+
+def resolve_theme(theme: str | None) -> tuple[str, str]:
+    """Pick the report's initial theme: --theme, then config theme, then auto (follow the system)."""
+    if theme:
+        return theme, "argument"
+    config_path = config_path_or_none()
+    config = load_config(config_path) if config_path else {}
     value = config.get("theme", "auto")
-    if value not in THEMES:
-        raise CliError("INVALID_CONFIG", f"theme 必須是 {'、'.join(THEMES)} 之一：{config_path}")
     return value, ("config" if "theme" in config else "default")
+
+
+def config_locale() -> str | None:
+    """The config locale, if the config can be read; errors surface later in the command itself."""
+    try:
+        config_path = config_path_or_none()
+        config = read_json(config_path, _t("file.config")) if config_path else None
+    except CliError:
+        return None
+    value = config.get("locale") if isinstance(config, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 # ---------------------------------------------------------------- idea-assessment dependency
@@ -116,30 +151,36 @@ def discover_dependency() -> Path:
     for candidate in candidates:
         if (candidate / "SKILL.md").is_file() and (candidate / "scripts" / "idea_assessment.py").is_file():
             return candidate.resolve()
-    raise CliError("DEPENDENCY_NOT_FOUND", f"找不到 {DEPENDENCY} Skill。請先安裝：{INSTALL_COMMAND}")
+    raise CliError("DEPENDENCY_NOT_FOUND", _t("error.dependency_not_found", skill=DEPENDENCY, command=INSTALL_COMMAND))
 
 
 def run_dependency(skill_dir: Path, *args: str) -> dict[str, Any]:
     script = skill_dir / "scripts" / "idea_assessment.py"
+    environment = dict(os.environ)
+    if MESSAGES.locale != DEFAULT_LOCALE:
+        # idea-assessment writes the variant report's fixed text in the same language.
+        environment[skill_i18n.LOCALE_ENVIRONMENT_VARIABLE] = MESSAGES.locale
     try:
         result = subprocess.run(
             [sys.executable, "-I", str(script), *args],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=120,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=120, env=environment,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise CliError("DEPENDENCY_FAILED", f"無法執行 {script}：{exc}") from None
+        raise CliError("DEPENDENCY_FAILED", _t("error.dependency_cannot_run", script=script, error=exc)) from None
     if result.returncode != 0:
+        # idea-assessment 1.2.0 may print a locale warning line before the JSON error.
+        lines = result.stderr.strip().splitlines()
         try:
-            message = json.loads(result.stderr)["error"]["message"]
-        except (ValueError, KeyError, TypeError):
+            message = json.loads(lines[-1])["error"]["message"]
+        except (IndexError, ValueError, KeyError, TypeError):
             message = result.stderr.strip() or f"exit {result.returncode}"
-        raise CliError("DEPENDENCY_FAILED", f"{DEPENDENCY} {args[0]} 失敗：{message}")
+        raise CliError("DEPENDENCY_FAILED", _t("error.dependency_failed", skill=DEPENDENCY, command=args[0], message=message))
     try:
         value = json.loads(result.stdout)
     except ValueError:
-        raise CliError("DEPENDENCY_FAILED", f"{DEPENDENCY} {args[0]} 沒有回傳 JSON") from None
+        raise CliError("DEPENDENCY_FAILED", _t("error.dependency_no_json", skill=DEPENDENCY, command=args[0])) from None
     if not isinstance(value, dict):
-        raise CliError("DEPENDENCY_FAILED", f"{DEPENDENCY} {args[0]} 回傳的不是 JSON 物件")
+        raise CliError("DEPENDENCY_FAILED", _t("error.dependency_not_object", skill=DEPENDENCY, command=args[0]))
     return value
 
 
@@ -149,20 +190,20 @@ def require_dependency() -> dict[str, Any]:
     try:
         caps = run_dependency(skill_dir, "capabilities")
     except CliError as exc:
-        raise CliError("DEPENDENCY_INCOMPATIBLE",
-                       f"{skill_dir} 的 {DEPENDENCY} 太舊，不支援 capabilities（{exc}）。請更新：{INSTALL_COMMAND}") from None
+        raise CliError("DEPENDENCY_INCOMPATIBLE", _t("error.dependency_too_old", path=skill_dir, skill=DEPENDENCY,
+                                                     error=exc, command=INSTALL_COMMAND)) from None
     problems = []
     if caps.get("skill_name") != DEPENDENCY:
-        problems.append("skill_name 不符")
+        problems.append(_t("dependency.skill_name"))
     if not str(caps.get("cli_contract_version", "")).startswith("1."):
-        problems.append("需要 CLI 契約 1.x")
+        problems.append(_t("dependency.contract"))
     if str(SCHEMA_VERSION) not in caps.get("assessment_schema_versions", []):
-        problems.append("需要支援 assessment-v1")
+        problems.append(_t("dependency.schema"))
     if not {"path", "render"} <= set(caps.get("commands", [])):
-        problems.append("需要 path 與 render 指令")
+        problems.append(_t("dependency.commands"))
     if problems:
-        raise CliError("DEPENDENCY_INCOMPATIBLE",
-                       f"{skill_dir} 的 {DEPENDENCY} 不相容：{'；'.join(problems)}。請更新：{INSTALL_COMMAND}")
+        raise CliError("DEPENDENCY_INCOMPATIBLE", _t("error.dependency_incompatible", path=skill_dir, skill=DEPENDENCY,
+                                                     problems=_t("list.problems").join(problems), command=INSTALL_COMMAND))
     return {"path": str(skill_dir), "skill_version": caps.get("skill_version"),
             "rubric": str(skill_dir / "references" / "rubric.md"),
             "assessment_fields": str(skill_dir / "references" / "assessment-fields.md")}
@@ -178,19 +219,17 @@ def baseline_file(value: str) -> Path:
     if not (path / "assessment.json").is_file():
         ideas = sorted((c.name for c in path.iterdir() if (c / "assessment.json").is_file()), reverse=True)
         if ideas:
-            shown = "、".join(ideas[:5]) + ("…" if len(ideas) > 5 else "")
-            raise CliError("NOT_AN_ASSESSMENT_FOLDER",
-                           f"{path} 是放多份評估的資料夾，不是單一評估：--assessment 請指定其中一個想法資料夾"
-                           f"（{shown}）；要列出全部評估時，不帶 --assessment 執行 locate")
+            shown = _t("list.separator").join(ideas[:5]) + (_t("list.more") if len(ideas) > 5 else "")
+            raise CliError("NOT_AN_ASSESSMENT_FOLDER", _t("error.assessments_folder", path=path, ideas=shown))
     return path / "assessment.json"
 
 
 def load_baseline(path: Path) -> dict[str, Any]:
-    data = read_json(path, "原評估檔")
+    data = read_json(path, _t("file.baseline"))
     dims = data.get("dimensions") if isinstance(data, dict) else None
     if (not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION or not isinstance(dims, list)
             or not all(isinstance(d, dict) and {"key", "label", "score"} <= set(d) for d in dims)):
-        raise CliError("INVALID_BASELINE", f"原評估檔不是 assessment-v1：{path}")
+        raise CliError("INVALID_BASELINE", _t("error.invalid_baseline", path=path))
     return data
 
 
@@ -216,6 +255,7 @@ def cmd_capabilities(args: argparse.Namespace) -> dict[str, Any]:
         "cli_contract_version": CLI_CONTRACT_VERSION, "refinement_schema_versions": [str(SCHEMA_VERSION)],
         "commands": ["capabilities", "locate", "init", "render"],
         "requires": {"skill": DEPENDENCY, "cli_contract_major": 1, "assessment_schema_version": str(SCHEMA_VERSION)},
+        "locales": MESSAGES.available(), "default_locale": DEFAULT_LOCALE,
     }
 
 
@@ -251,10 +291,10 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     try:
         date = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
     except ValueError:
-        raise CliError("INVALID_DATE", f"--date 必須是 YYYY-MM-DD：{args.date}") from None
+        raise CliError("INVALID_DATE", _t("error.date", value=args.date)) from None
     folder = path.parent / f"refinement-{date.isoformat()}"
     if folder.exists():
-        raise CliError("FOLDER_EXISTS", f"資料夾已存在，請換日期：{folder}")
+        raise CliError("FOLDER_EXISTS", _t("error.folder_exists", path=folder))
     folder.mkdir()
     return {"folder": str(folder), "dependency": dependency, "baseline": summary}
 
@@ -274,25 +314,25 @@ class Checker:
 
     def obj(self, value: Any, where: str, required: set[str], optional: frozenset[str] = frozenset()) -> bool:
         if not isinstance(value, dict):
-            self.fail(where, "必須是物件")
+            self.fail(where, _t("check.object"))
             return False
         for key in sorted(set(value) - required - optional):
-            self.fail(f"{where}.{key}", "未知欄位")
+            self.fail(f"{where}.{key}", _t("check.unknown_field"))
         for key in sorted(required - set(value)):
-            self.fail(f"{where}.{key}", "缺少必要欄位")
+            self.fail(f"{where}.{key}", _t("check.missing_field"))
         return True
 
     def text(self, value: Any, where: str, max_len: int = 600) -> None:
         if not isinstance(value, str) or not value.strip():
-            self.fail(where, "必須是非空字串")
+            self.fail(where, _t("check.nonempty_string"))
         elif len(value) > max_len:
-            self.fail(where, f"超過 {max_len} 字")
+            self.fail(where, _t("check.too_long", maximum=max_len))
         else:
             self.texts.append((where, value))
 
     def array(self, value: Any, where: str, minimum: int = 1, maximum: int = 50) -> list[Any]:
         if not isinstance(value, list) or not minimum <= len(value) <= maximum:
-            self.fail(where, f"必須是 {minimum} 到 {maximum} 項的陣列")
+            self.fail(where, _t("check.array", minimum=minimum, maximum=maximum))
             return []
         return value
 
@@ -302,17 +342,17 @@ class Checker:
 
     def enum(self, value: Any, where: str, allowed: dict[str, str] | set[str]) -> None:
         if value not in allowed:
-            self.fail(where, f"必須是 {sorted(allowed)} 之一")
+            self.fail(where, _t("check.one_of", values=sorted(allowed)))
 
     def date(self, value: Any, where: str) -> None:
         try:
             dt.date.fromisoformat(value)
         except (TypeError, ValueError):
-            self.fail(where, "必須是有效的 YYYY-MM-DD")
+            self.fail(where, _t("check.date"))
 
     def score(self, value: Any, where: str) -> None:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 5:
-            self.fail(where, "必須是 0 到 5 的整數")
+            self.fail(where, _t("check.score"))
 
 
 TOP_KEYS = {"schema_version", "date", "targets", "context", "variants", "recommendation", "sources"}
@@ -324,7 +364,7 @@ def validate_variant(c: Checker, item: Any, where: str, baseline: dict[str, int]
     if not c.obj(item, where, keys):
         return
     if not isinstance(item.get("id"), str) or not KEY.match(item["id"]):
-        c.fail(f"{where}.id", "必須是 kebab-case 字串")
+        c.fail(f"{where}.id", _t("check.kebab_case"))
     c.text(item.get("title"), f"{where}.title", 60)
     c.enum(item.get("distance"), f"{where}.distance", DISTANCES)
     c.text(item.get("summary"), f"{where}.summary", 400)
@@ -334,7 +374,7 @@ def validate_variant(c: Checker, item: Any, where: str, baseline: dict[str, int]
     c.text(item.get("verdict_reason"), f"{where}.verdict_reason", 300)
     for index, key in enumerate(c.array(item.get("targets"), f"{where}.targets", 1, 9)):
         if key not in baseline:
-            c.fail(f"{where}.targets[{index}]", f"{key} 不是原評估的面向")
+            c.fail(f"{where}.targets[{index}]", _t("check.not_a_dimension", field=key))
     seen: set[str] = set()
     for index, score in enumerate(c.array(item.get("scores"), f"{where}.scores", 1, 20)):
         at = f"{where}.scores[{index}]"
@@ -342,19 +382,19 @@ def validate_variant(c: Checker, item: Any, where: str, baseline: dict[str, int]
             continue
         key = score.get("key")
         if key not in baseline:
-            c.fail(f"{at}.key", f"{key} 不是原評估的面向")
+            c.fail(f"{at}.key", _t("check.not_a_dimension", field=key))
         elif key in seen:
-            c.fail(f"{at}.key", f"重複的 {key}")
+            c.fail(f"{at}.key", _t("check.duplicate_key", field=key))
         seen.add(key)
         c.score(score.get("score"), f"{at}.score")
         c.enum(score.get("confidence"), f"{at}.confidence", CONFIDENCE)
         if "note" in score:
             c.text(score["note"], f"{at}.note", 300)
         elif key in baseline and score.get("score") != baseline[key]:
-            c.fail(f"{at}.note", "分數和原評估不同時必須寫 note 說明依據")
+            c.fail(f"{at}.note", _t("check.note_required"))
     missing = sorted(set(baseline) - seen)
     if missing:
-        c.fail(f"{where}.scores", f"缺少面向 {missing}；每個版本都要對原評估的全部面向重新評分")
+        c.fail(f"{where}.scores", _t("check.missing_dimensions", keys=missing))
 
 
 def validate_refinement(data: Any, baseline: dict[str, int]) -> list[str]:
@@ -362,13 +402,13 @@ def validate_refinement(data: Any, baseline: dict[str, int]) -> list[str]:
     if not c.obj(data, "$", TOP_KEYS, frozenset({"plan"})):
         return c.errors
     if data.get("schema_version") != SCHEMA_VERSION:
-        c.fail("$.schema_version", f"必須是 {SCHEMA_VERSION}")
+        c.fail("$.schema_version", _t("check.equals", value=SCHEMA_VERSION))
     c.date(data.get("date"), "$.date")
     for index, item in enumerate(c.array(data.get("targets"), "$.targets", 1, 9)):
         where = f"$.targets[{index}]"
         if c.obj(item, where, {"key", "reason"}):
             if item.get("key") not in baseline:
-                c.fail(f"{where}.key", f"{item.get('key')} 不是原評估的面向")
+                c.fail(f"{where}.key", _t("check.not_a_dimension", field=item.get("key")))
             c.text(item.get("reason"), f"{where}.reason", 300)
     for index, item in enumerate(c.array(data.get("context"), "$.context")):
         where = f"$.context[{index}]"
@@ -376,28 +416,28 @@ def validate_refinement(data: Any, baseline: dict[str, int]) -> list[str]:
             c.text(item.get("label"), f"{where}.label", 40)
             c.text(item.get("value"), f"{where}.value", 500)
             if not isinstance(item.get("assumed"), bool):
-                c.fail(f"{where}.assumed", "必須是 true 或 false")
+                c.fail(f"{where}.assumed", _t("check.boolean"))
     variants = c.array(data.get("variants"), "$.variants", 3, 5)
     for index, item in enumerate(variants):
         validate_variant(c, item, f"$.variants[{index}]", baseline)
     ids = [v.get("id") for v in variants if isinstance(v, dict)]
     if len(ids) != len(set(ids)):
-        c.fail("$.variants", "id 不得重複")
+        c.fail("$.variants", _t("check.duplicate_ids"))
     distances = {v.get("distance") for v in variants if isinstance(v, dict)}
     if variants and len(distances) < 2:
-        c.fail("$.variants", "至少要涵蓋兩種 distance，避免只在原地微調")
+        c.fail("$.variants", _t("check.distances"))
     rec = data.get("recommendation")
     chosen = None
     if c.obj(rec, "$.recommendation", {"variant", "reason"}):
         chosen = rec.get("variant")
         if chosen is not None and chosen not in ids:
-            c.fail("$.recommendation.variant", "必須是 variants 裡的 id，或 null（維持原案或放棄）")
+            c.fail("$.recommendation.variant", _t("check.recommendation"))
         c.text(rec.get("reason"), "$.recommendation.reason", 400)
     plan = data.get("plan")
     if chosen is None and plan is not None:
-        c.fail("$.plan", "recommendation.variant 為 null 時不寫 plan")
+        c.fail("$.plan", _t("check.plan_without_variant"))
     elif chosen is not None and plan is None:
-        c.fail("$.plan", "推薦了版本時必須寫 plan")
+        c.fail("$.plan", _t("check.plan_required"))
     elif plan is not None:
         validate_plan(c, plan)
     source_ids: set[int] = set()
@@ -407,19 +447,19 @@ def validate_refinement(data: Any, baseline: dict[str, int]) -> list[str]:
             continue
         sid = item.get("id")
         if isinstance(sid, bool) or not isinstance(sid, int) or sid < 1:
-            c.fail(f"{where}.id", "必須是正整數")
+            c.fail(f"{where}.id", _t("check.positive_integer"))
         elif sid in source_ids:
-            c.fail(f"{where}.id", f"重複的 id {sid}")
+            c.fail(f"{where}.id", _t("check.duplicate_id", id=sid))
         else:
             source_ids.add(sid)
         c.text(item.get("title"), f"{where}.title", 200)
         if not isinstance(item.get("url"), str) or not re.match(r"^https?://[^\s\"'<>]+$", item["url"]):
-            c.fail(f"{where}.url", "必須是 http:// 或 https:// 開頭的網址")
+            c.fail(f"{where}.url", _t("check.url"))
         c.date(item.get("accessed"), f"{where}.accessed")
     for where, value in c.texts:
         for ref in CITATION.findall(value):
             if int(ref) not in source_ids:
-                c.fail(where, f"引用 [{ref}] 不在 sources 裡")
+                c.fail(where, _t("check.citation", ref=ref))
     return c.errors
 
 
@@ -442,9 +482,9 @@ def validate_plan(c: Checker, plan: Any) -> None:
             continue
         week = item.get("week")
         if isinstance(week, bool) or not isinstance(week, int) or week < 1:
-            c.fail(f"{where}.week", "必須是正整數")
+            c.fail(f"{where}.week", _t("check.positive_integer"))
         elif week < last:
-            c.fail(f"{where}.week", "週次必須由小到大")
+            c.fail(f"{where}.week", _t("check.weeks_order"))
         else:
             last = week
         c.text(item.get("goal"), f"{where}.goal", 200)
@@ -461,19 +501,19 @@ def check_full_assessment(dependency: Path, folder: Path, variant: dict[str, Any
     """Render the recommended variant's assessment with idea-assessment and require matching scores."""
     path = folder / variant["id"] / "assessment.json"
     if not path.is_file():
-        raise CliError("MISSING_VARIANT_ASSESSMENT",
-                       f"推薦版本需要完整評估檔：{path}（格式同 assessment-v1，分數與 variants 一致）")
+        raise CliError("MISSING_VARIANT_ASSESSMENT", _t("error.missing_variant", path=path))
     rendered = run_dependency(dependency, "render", str(path))
-    data = read_json(path, "推薦版本評估檔")
+    data = read_json(path, _t("file.variant"))
     full = {d["key"]: d["score"] for d in data["dimensions"]}
     expected = {s["key"]: s["score"] for s in variant["scores"]}
-    problems = [f"{key} 是 {full.get(key)}，variants 寫 {value}" for key, value in expected.items() if full.get(key) != value]
+    problems = [_t("mismatch.score", field=key, actual=full.get(key), expected=value)
+                for key, value in expected.items() if full.get(key) != value]
     if set(full) != set(expected):
-        problems.append(f"面向不一致：{sorted(set(full) ^ set(expected))}")
+        problems.append(_t("mismatch.dimensions", keys=sorted(set(full) ^ set(expected))))
     if data.get("verdict") != variant["verdict"]:
-        problems.append(f"verdict 是 {data.get('verdict')}，variants 寫 {variant['verdict']}")
+        problems.append(_t("mismatch.verdict", actual=data.get("verdict"), expected=variant["verdict"]))
     if problems:
-        raise CliError("VARIANT_MISMATCH", f"{path} 和 refinement.json 不一致：" + "；".join(problems))
+        raise CliError("VARIANT_MISMATCH", _t("error.variant_mismatch", path=path, problems=_t("list.problems").join(problems)))
     return {"assessment": str(path), "html": rendered.get("html")}
 
 
@@ -494,9 +534,9 @@ def build_model(data: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any
     for v in variants:
         flat = [k for k in v["targets"] if v["score_map"][k]["score"] <= baseline_score(dims, k)]
         if flat:
-            warnings.append(f"{v['id']} 的目標面向沒有提高：{flat}")
+            warnings.append(_t("warning.targets_flat", id=v["id"], keys=flat))
     if chosen and focus["average"] <= base_avg:
-        warnings.append(f"推薦的 {chosen} 平均 {focus['average']} 沒有高於原案 {base_avg}")
+        warnings.append(_t("warning.not_better", id=chosen, average=focus["average"], baseline=base_avg))
     return {"dims": dims, "base_avg": base_avg, "variants": variants, "focus": focus,
             "chosen": chosen, "warnings": warnings}
 
@@ -507,6 +547,22 @@ def baseline_score(dims: list[dict[str, Any]], key: str) -> int:
 
 def delta_text(delta: float) -> str:
     return f"+{delta:g}" if delta > 0 else (f"{delta:g}" if delta < 0 else "±0")
+
+
+def change_text(old: int, new: int) -> str:
+    return _t("report.change", old=old, new=new, delta=delta_text(new - old))
+
+
+def baseline_average(model: dict[str, Any]) -> str:
+    return _t("report.baseline_average", average=f"{model['base_avg']:g}")
+
+
+def variant_average(variant: dict[str, Any]) -> str:
+    return _t("report.variant_average", title=variant["title"], average=f"{variant['average']:g}")
+
+
+def average_delta(average_value: float, delta: float) -> str:
+    return _t("report.average_delta", average=f"{average_value:g}", delta=delta_text(delta))
 
 
 # ---------------------------------------------------------------- SVG
@@ -522,7 +578,7 @@ def render_svg(model: dict[str, Any], idea: str, theme: str) -> str:
     style = (f'<style>@media (prefers-color-scheme: dark){{.bg{{fill:{dark["bg"]}}}.label{{fill:{dark["fg"]}}}'
              f'.track{{fill:{dark["track"]}}}.meta{{fill:{dark["muted"]}}}}}</style>') if theme == "auto" else ""
     x0 = pad + label_w
-    title = f"{idea}：原案 vs {focus['title']}"
+    title = _t("report.chart_title", idea=idea, variant=focus["title"])
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" class="chart" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" font-family="system-ui, sans-serif" role="img">' + style,
@@ -530,10 +586,11 @@ def render_svg(model: dict[str, Any], idea: str, theme: str) -> str:
         f'<rect class="bg" width="{width}" height="{height}" fill="{bg}"/>',
         f'<text class="label" x="{pad}" y="30" font-size="17" font-weight="600" fill="{p["fg"]}">{escape(title)}</text>',
         f'<rect x="{pad}" y="46" width="12" height="12" rx="2" fill="{BASELINE_COLOR}"/>'
-        f'<text class="meta" x="{pad + 18}" y="57" font-size="12" fill="{p["muted"]}">原案（平均 {model["base_avg"]:g}）</text>',
+        f'<text class="meta" x="{pad + 18}" y="57" font-size="12" fill="{p["muted"]}">'
+        f'{escape(baseline_average(model))}</text>',
         f'<rect x="{pad + 170}" y="46" width="12" height="12" rx="2" fill="{COLORS[4]}"/>'
-        f'<text class="meta" x="{pad + 188}" y="57" font-size="12" fill="{p["muted"]}">{escape(focus["title"])}'
-        f'（預估平均 {focus["average"]:g}）</text>',
+        f'<text class="meta" x="{pad + 188}" y="57" font-size="12" fill="{p["muted"]}">'
+        f'{escape(variant_average(focus))}</text>',
     ]
     for index, dim in enumerate(dims):
         y = top + index * row_h
@@ -546,7 +603,7 @@ def render_svg(model: dict[str, Any], idea: str, theme: str) -> str:
             f'<rect class="track" x="{x0}" y="{y + 19}" width="{track_w}" height="14" rx="3" fill="{p["track"]}"/>',
             f'<rect class="bar" x="{x0}" y="{y + 19}" width="{track_w * new / 5:.1f}" height="14" rx="3" fill="{COLORS[new]}"/>',
             f'<text class="meta" x="{x0 + track_w + 10}" y="{y + 22}" font-size="13" fill="{p["muted"]}">'
-            f'{dim["score"]} → {new}（{delta_text(change)}）</text>',
+            f'{escape(change_text(dim["score"], new))}</text>',
         ]
     parts.append("</svg>")
     return "\n".join(parts) + "\n"
@@ -595,8 +652,8 @@ h2{font-size:1.15rem;margin:0}
 h3{font-size:1rem;margin:16px 0 6px}
 details>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px}
 details>summary::-webkit-details-marker{display:none}
-details>summary::after{content:"＋";color:var(--muted)}
-details[open]>summary::after{content:"－"}
+details>summary::after{content:"\\FF0B";color:var(--muted)}
+details[open]>summary::after{content:"\\FF0D"}
 details[open]>summary{margin-bottom:12px}
 .badge{font-size:.8rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:8px;white-space:nowrap}
 .table-wrap{overflow-x:auto}
@@ -637,9 +694,9 @@ def change_cell(new: int, old: int) -> str:
 
 
 def html_theme_switch(theme: str) -> str:
-    return '<fieldset class="theme" aria-label="顯示主題">' + "".join(
+    return f'<fieldset class="theme" aria-label="{escape(_t("report.theme_label"))}">' + "".join(
         f'<label><input type="radio" name="theme" id="theme-{name}" value="{name}"'
-        + (" checked" if name == theme else "") + f">{THEME_LABELS[name]}</label>"
+        + (" checked" if name == theme else "") + f">{escape(_t(THEME_LABELS[name]))}</label>"
         for name in THEMES
     ) + "</fieldset>"
 
@@ -653,11 +710,12 @@ def html_compare(model: dict[str, Any]) -> str:
             f'<div class="row"><span class="dim">{escape(dim["label"])}</span><span class="pair">'
             f'<span class="track"><span class="bar" style="width:{20 * dim["score"]}%;background:{BASELINE_COLOR}"></span></span>'
             f'<span class="track"><span class="bar" style="width:{20 * new}%;background:{COLORS[new]}"></span></span></span>'
-            f'<span class="val">{dim["score"]} → {new}（{delta_text(new - dim["score"])}）</span></div>'
+            f'<span class="val">{escape(change_text(dim["score"], new))}</span></div>'
         )
-    legend = (f'<div class="legend"><span><i style="background:{BASELINE_COLOR}"></i>原案（平均 {model["base_avg"]:g}）</span>'
-              f'<span><i style="background:{COLORS[4]}"></i>{escape(focus["title"])}（預估平均 {focus["average"]:g}）</span></div>')
-    return f'<section class="card" aria-label="改良前後比較">{legend}<div class="bars">{"".join(rows)}</div></section>'
+    legend = (f'<div class="legend"><span><i style="background:{BASELINE_COLOR}"></i>{escape(baseline_average(model))}</span>'
+              f'<span><i style="background:{COLORS[4]}"></i>{escape(variant_average(focus))}</span></div>')
+    label = escape(_t("report.compare_label"))
+    return f'<section class="card" aria-label="{label}">{legend}<div class="bars">{"".join(rows)}</div></section>'
 
 
 def html_matrix(model: dict[str, Any]) -> str:
@@ -667,53 +725,67 @@ def html_matrix(model: dict[str, Any]) -> str:
         + "".join(change_cell(v["score_map"][d["key"]]["score"], d["score"]) for v in model["variants"]) + "</tr>"
         for d in model["dims"]
     )
-    foot = (f"<tr><th>平均</th><th>{model['base_avg']:g}</th>"
-            + "".join(f"<th>{v['average']:g}（{delta_text(v['delta'])}）</th>" for v in model["variants"]) + "</tr>")
-    return (f'<div class="table-wrap"><table><thead><tr><th>面向</th><th>原案</th>{head}</tr></thead>'
+    foot = (f"<tr><th>{escape(_t('report.average'))}</th><th>{model['base_avg']:g}</th>"
+            + "".join(f"<th>{escape(average_delta(v['average'], v['delta']))}</th>" for v in model["variants"]) + "</tr>")
+    return (f'<div class="table-wrap"><table><thead><tr><th>{escape(_t("col.dimension"))}</th>'
+            f'<th>{escape(_t("report.original"))}</th>{head}</tr></thead>'
             f"<tbody>{body}{foot}</tbody></table></div>")
+
+
+def term(key: str, value_html: str) -> str:
+    return f"<dt>{escape(_t(key))}</dt><dd>{value_html}</dd>"
+
+
+def table_head(*keys: str) -> str:
+    return "".join(f"<th>{escape(_t(key))}</th>" for key in keys)
 
 
 def html_variant(v: dict[str, Any], model: dict[str, Any], full: dict[str, Any] | None) -> str:
     notes = "".join(
         f"<tr><td>{escape(d['label'])}</td>{change_cell(v['score_map'][d['key']]['score'], d['score'])}"
-        f"<td>{CONFIDENCE[v['score_map'][d['key']]['confidence']]}</td>"
-        f"<td>{html_text(v['score_map'][d['key']].get('note', '沿用原評估'))}</td></tr>"
+        f"<td>{escape(_t(CONFIDENCE[v['score_map'][d['key']]['confidence']]))}</td>"
+        f"<td>{html_text(v['score_map'][d['key']].get('note', _t('report.keep_note')))}</td></tr>"
         for d in model["dims"]
     )
-    link = (f'<p><a href="{escape(v["id"])}/report.html">開啟這個版本的完整評估報告</a></p>' if full else "")
-    body = (f"<p>{html_text(v['summary'])}</p>{link}"
-            f"<dl><dt>預估判決</dt><dd>{VERDICTS[v['verdict']]}：{html_text(v['verdict_reason'])}</dd>"
-            f"<dt>主要改變</dt><dd>{html_list(v['changes'])}</dd>"
-            f"<dt>代價</dt><dd>{html_list(v['tradeoffs'])}</dd></dl>"
-            f'<h3>各面向預估</h3><div class="table-wrap"><table><thead><tr><th>面向</th><th>分數</th><th>信心</th>'
-            f"<th>依據</th></tr></thead><tbody>{notes}</tbody></table></div>")
-    badge = f"{DISTANCES[v['distance']]}・平均 {v['average']:g}（{delta_text(v['delta'])}）"
-    return html_section(v["title"] + ("（推薦）" if v["id"] == model["chosen"] else ""), body, v["id"] == model["chosen"], badge)
+    link = (f'<p><a href="{escape(v["id"])}/report.html">{escape(_t("report.full_report"))}</a></p>' if full else "")
+    verdict = escape(_t(VERDICTS[v["verdict"]]))
+    body = (f"<p>{html_text(v['summary'])}</p>{link}<dl>"
+            + term("report.estimated_verdict",
+                   _t("report.verdict_reason", verdict=verdict, reason=html_text(v["verdict_reason"])))
+            + term("report.changes", html_list(v["changes"])) + term("report.tradeoffs", html_list(v["tradeoffs"]))
+            + f'</dl><h3>{escape(_t("report.dimension_estimates"))}</h3><div class="table-wrap"><table><thead><tr>'
+            + table_head("col.dimension", "col.score", "col.confidence", "col.rationale")
+            + f"</tr></thead><tbody>{notes}</tbody></table></div>")
+    badge = _t("report.badge", distance=_t(DISTANCES[v["distance"]]), average=f"{v['average']:g}", delta=delta_text(v["delta"]))
+    suffix = _t("report.recommended_suffix") if v["id"] == model["chosen"] else ""
+    return html_section(v["title"] + suffix, body, v["id"] == model["chosen"], badge)
 
 
 def html_plan(plan: dict[str, Any]) -> str:
     stack = "".join(f"<dt>{escape(s['choice'])}</dt><dd>{html_text(s['reason'])}</dd>" for s in plan["stack"])
     milestones = "".join(
-        f"<tr><td class=\"num\">第 {m['week']} 週</td><td>{html_text(m['goal'])}</td><td>{html_text(m['deliverable'])}</td></tr>"
+        f"<tr><td class=\"num\">{escape(_t('report.week', week=m['week']))}</td><td>{html_text(m['goal'])}</td>"
+        f"<td>{html_text(m['deliverable'])}</td></tr>"
         for m in plan["milestones"]
     )
     exp = plan["experiment"]
-    return (f"<h3>MVP 範圍</h3>{html_list(plan['mvp_scope'])}<h3>先不做</h3>{html_list(plan['out_of_scope'])}"
-            f"<h3>技術選擇</h3><dl>{stack}</dl>"
-            f'<h3>里程碑</h3><div class="table-wrap"><table><thead><tr><th>時間</th><th>目標</th><th>產出</th></tr></thead>'
-            f"<tbody>{milestones}</tbody></table></div>"
-            f"<h3>先做的驗證實驗</h3><dl><dt>要驗證</dt><dd>{html_text(exp['hypothesis'])}</dd>"
-            f"<dt>做法</dt><dd>{html_list(exp['method'], 'ol')}</dd><dt>時間</dt><dd>{html_text(exp['duration'])}</dd>"
-            f"<dt>成本</dt><dd>{html_text(exp['cost'])}</dd><dt>成功</dt><dd>{html_text(exp['success'])}</dd>"
-            f"<dt>失敗</dt><dd>{html_text(exp['failure'])}</dd></dl>"
-            f"<h3>放棄條件</h3>{html_list(plan['kill_criteria'])}")
+    h3 = lambda key: f"<h3>{escape(_t(key))}</h3>"
+    return (h3("report.mvp_scope") + html_list(plan["mvp_scope"]) + h3("report.out_of_scope") + html_list(plan["out_of_scope"])
+            + h3("report.stack") + f"<dl>{stack}</dl>"
+            + h3("report.milestones") + '<div class="table-wrap"><table><thead><tr>'
+            + table_head("col.time", "col.goal", "col.deliverable") + f"</tr></thead><tbody>{milestones}</tbody></table></div>"
+            + h3("report.experiment") + "<dl>" + term("exp.hypothesis", html_text(exp["hypothesis"]))
+            + term("exp.method", html_list(exp["method"], "ol")) + term("exp.duration", html_text(exp["duration"]))
+            + term("exp.cost", html_text(exp["cost"])) + term("exp.success", html_text(exp["success"]))
+            + term("exp.failure", html_text(exp["failure"])) + "</dl>"
+            + h3("report.kill_criteria") + html_list(plan["kill_criteria"]))
 
 
 def render_html(data: dict[str, Any], baseline: dict[str, Any], model: dict[str, Any],
                 full: dict[str, Any] | None, theme: str) -> str:
     chosen = model["focus"] if model["chosen"] else None
     verdict = chosen["verdict"] if chosen else "pass"
-    label = f"推薦：{chosen['title']}" if chosen else "建議維持原案或放棄"
+    label = _t("report.recommend", title=chosen["title"]) if chosen else _t("report.keep_original")
     warnings = ("".join(f"<li>{escape(w)}</li>" for w in model["warnings"]))
     targets = "".join(
         f"<dt>{escape(next(d['label'] for d in model['dims'] if d['key'] == t['key']))}</dt><dd>{html_text(t['reason'])}</dd>"
@@ -721,34 +793,36 @@ def render_html(data: dict[str, Any], baseline: dict[str, Any], model: dict[str,
     )
     context = "".join(
         f"<dt>{escape(c['label'])}</dt><dd>{html_text(c['value'])}"
-        + (' <span class="assumed">（假設）</span>' if c["assumed"] else "") + "</dd>"
+        + (f' <span class="assumed">{escape(_t("report.assumed"))}</span>' if c["assumed"] else "") + "</dd>"
         for c in data["context"]
     )
     sources = "".join(
-        f'<li id="src-{s["id"]}" value="{s["id"]}">{escape(s["title"])}：'
+        f'<li id="src-{s["id"]}" value="{s["id"]}">{escape(s["title"])}{escape(_t("title.separator"))}'
         f'<a href="{escape(s["url"], {chr(34): "&quot;"})}" rel="noreferrer">{escape(s["url"])}</a>'
-        f'<span class="muted">（查閱 {s["accessed"]}）</span></li>'
+        f'<span class="muted">{escape(_t("report.accessed", date=s["accessed"]))}</span></li>'
         for s in sorted(data["sources"], key=lambda s: s["id"])
     )
     title = escape(baseline["idea"])
     sections = [
-        html_section("改良目標", f"<dl>{targets}</dl>", True),
-        html_section("所有版本的預估分數", html_matrix(model), True, "分數為預估"),
+        html_section(_t("report.targets"), f"<dl>{targets}</dl>", True),
+        html_section(_t("report.all_scores"), html_matrix(model), True, _t("report.estimated_badge")),
         *[html_variant(v, model, full if v["id"] == model["chosen"] else None) for v in model["variants"]],
     ]
     if data.get("plan"):
-        sections.append(html_section("實作方案", html_plan(data["plan"]), True, chosen["title"] if chosen else ""))
-    sections.append(html_section("使用者條件與假設", f"<dl>{context}</dl>", False))
-    sections.append(html_section("來源", f"<ol>{sources}</ol>" if sources else '<p class="muted">沒有新增來源。</p>', False))
+        sections.append(html_section(_t("report.plan"), html_plan(data["plan"]), True, chosen["title"] if chosen else ""))
+    sections.append(html_section(_t("report.context"), f"<dl>{context}</dl>", False))
+    no_sources = f'<p class="muted">{escape(_t("report.no_sources"))}</p>'
+    sections.append(html_section(_t("report.sources"), f"<ol>{sources}</ol>" if sources else no_sources, False))
+    subtitle = _t("report.subtitle", date=data["date"], baseline_date=baseline.get("date"),
+                  verdict=_t(VERDICTS.get(baseline.get("verdict"), "verdict.unknown")))
     return (
         "<!doctype html>\n"
-        '<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{title}：想法改良</title><style>{HTML_STYLE}</style></head><body><main>"
-        f"<header><div><h1>{title}</h1><p>想法改良・{data['date']}・原評估 {escape(str(baseline.get('date')))}"
-        f"（{VERDICTS.get(baseline.get('verdict'), '未知')}）</p></div>{html_theme_switch(theme)}</header>"
+        f'<html lang="{_t("html.lang")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{escape(_t('report.page_title', idea=baseline['idea']))}</title><style>{HTML_STYLE}</style></head><body><main>"
+        f"<header><div><h1>{title}</h1><p>{escape(subtitle)}</p></div>{html_theme_switch(theme)}</header>"
         f'<section class="card verdict" style="--v:var(--{verdict})"><div class="label">{escape(label)}</div>'
         f"<p>{html_text(data['recommendation']['reason'])}</p></section>"
-        + (f'<section class="card warn"><h2>注意</h2><ul>{warnings}</ul></section>' if warnings else "")
+        + (f'<section class="card warn"><h2>{escape(_t("report.warnings"))}</h2><ul>{warnings}</ul></section>' if warnings else "")
         + html_compare(model) + "".join(sections) + "</main></body></html>\n"
     )
 
@@ -762,40 +836,47 @@ def md(text: str) -> str:
 
 def render_markdown(data: dict[str, Any], baseline: dict[str, Any], model: dict[str, Any]) -> str:
     chosen = model["focus"] if model["chosen"] else None
-    out = [f"# {md(baseline['idea'])}：想法改良", "", f"改良日期：{data['date']}；原評估：{baseline.get('date')}", "",
-           f"**{md('推薦：' + chosen['title']) if chosen else '建議維持原案或放棄'}**", "",
+    label = lambda key: _t("md.label", label=_t(key))
+    item = lambda name, value: "- " + _t("md.item", label=name, value=value)
+    out = [f"# {_t('report.page_title', idea=md(baseline['idea']))}", "",
+           _t("md.dates", date=data["date"], baseline_date=baseline.get("date")), "",
+           f"**{md(_t('report.recommend', title=chosen['title'])) if chosen else _t('report.keep_original')}**", "",
            md(data["recommendation"]["reason"]), ""]
     if model["warnings"]:
-        out += ["## 注意", ""] + [f"- {md(w)}" for w in model["warnings"]] + [""]
+        out += [f"## {_t('report.warnings')}", ""] + [f"- {md(w)}" for w in model["warnings"]] + [""]
     head = " | ".join(md(v["title"]) for v in model["variants"])
-    out += ["## 預估分數（原案 → 各版本）", "", f"| 面向 | 原案 | {head} |",
+    out += [f"## {_t('md.scores_heading')}", "", f"| {_t('col.dimension')} | {_t('report.original')} | {head} |",
             "| --- | --- |" + " --- |" * len(model["variants"])]
     for d in model["dims"]:
         cells = " | ".join(
             f"{v['score_map'][d['key']]['score']} ({delta_text(v['score_map'][d['key']]['score'] - d['score'])})"
             for v in model["variants"])
         out.append(f"| {md(d['label'])} | {d['score']} | {cells} |")
-    out.append(f"| 平均 | {model['base_avg']:g} | " + " | ".join(
+    out.append(f"| {_t('report.average')} | {model['base_avg']:g} | " + " | ".join(
         f"{v['average']:g} ({delta_text(v['delta'])})" for v in model["variants"]) + " |")
     for v in model["variants"]:
-        out += ["", f"## {md(v['title'])}（{DISTANCES[v['distance']]}）", "", md(v["summary"]), "",
-                f"預估判決：{VERDICTS[v['verdict']]}。{md(v['verdict_reason'])}", "", "主要改變：", ""]
-        out += [f"- {md(c)}" for c in v["changes"]] + ["", "代價：", ""] + [f"- {md(t)}" for t in v["tradeoffs"]]
+        out += ["", "## " + _t("md.variant_heading", title=md(v["title"]), distance=_t(DISTANCES[v["distance"]])), "",
+                md(v["summary"]), "",
+                _t("md.estimated_verdict", verdict=_t(VERDICTS[v["verdict"]]), reason=md(v["verdict_reason"])), "",
+                label("report.changes"), ""]
+        out += [f"- {md(c)}" for c in v["changes"]] + ["", label("report.tradeoffs"), ""] + [f"- {md(t)}" for t in v["tradeoffs"]]
     plan = data.get("plan")
     if plan:
-        out += ["", "## 實作方案", "", "MVP 範圍：", ""] + [f"- {md(i)}" for i in plan["mvp_scope"]]
-        out += ["", "先不做：", ""] + [f"- {md(i)}" for i in plan["out_of_scope"]]
-        out += ["", "技術選擇：", ""] + [f"- {md(s['choice'])}：{md(s['reason'])}" for s in plan["stack"]]
-        out += ["", "| 時間 | 目標 | 產出 |", "| --- | --- | --- |"]
-        out += [f"| 第 {m['week']} 週 | {md(m['goal'])} | {md(m['deliverable'])} |" for m in plan["milestones"]]
+        out += ["", f"## {_t('report.plan')}", "", label("report.mvp_scope"), ""] + [f"- {md(i)}" for i in plan["mvp_scope"]]
+        out += ["", label("report.out_of_scope"), ""] + [f"- {md(i)}" for i in plan["out_of_scope"]]
+        out += ["", label("report.stack"), ""] + [item(md(s["choice"]), md(s["reason"])) for s in plan["stack"]]
+        out += ["", f"| {_t('col.time')} | {_t('col.goal')} | {_t('col.deliverable')} |", "| --- | --- | --- |"]
+        out += [f"| {_t('report.week', week=m['week'])} | {md(m['goal'])} | {md(m['deliverable'])} |" for m in plan["milestones"]]
         exp = plan["experiment"]
-        out += ["", f"驗證實驗：{md(exp['hypothesis'])}（{md(exp['duration'])}，{md(exp['cost'])}）", ""]
+        out += ["", _t("md.experiment", hypothesis=md(exp["hypothesis"]), duration=md(exp["duration"]), cost=md(exp["cost"])), ""]
         out += [f"{i}. {md(m)}" for i, m in enumerate(exp["method"], 1)]
-        out += ["", f"成功：{md(exp['success'])}", "", f"失敗：{md(exp['failure'])}", "", "放棄條件：", ""]
+        out += ["", _t("md.item", label=_t("exp.success"), value=md(exp["success"])), "",
+                _t("md.item", label=_t("exp.failure"), value=md(exp["failure"])), "", label("report.kill_criteria"), ""]
         out += [f"- {md(k)}" for k in plan["kill_criteria"]]
     if data["sources"]:
-        out += ["", "## 來源", ""] + [f"{s['id']}. {md(s['title'])}：{s['url']}（查閱 {s['accessed']}）"
-                                    for s in sorted(data["sources"], key=lambda s: s["id"])]
+        out += ["", f"## {_t('report.sources')}", ""] + [
+            _t("md.source", id=s["id"], title=md(s["title"]), url=s["url"], date=s["accessed"])
+            for s in sorted(data["sources"], key=lambda s: s["id"])]
     return "\n".join(out) + "\n"
 
 
@@ -804,11 +885,11 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
     folder = source.parent
     baseline_path = folder.parent / "assessment.json"
     baseline = load_baseline(baseline_path)
-    data = read_json(source, "改良檔")
+    data = read_json(source, _t("file.refinement"))
     base_scores = {d["key"]: d["score"] for d in baseline["dimensions"]}
     errors = validate_refinement(data, base_scores)
     if errors:
-        raise CliError("INVALID_REFINEMENT", "改良檔不符合 refinement-v1：" + "；".join(errors))
+        raise CliError("INVALID_REFINEMENT", _t("error.invalid_refinement", errors=_t("list.problems").join(errors)))
     theme, theme_source = resolve_theme(args.theme)
     dependency = require_dependency()
     model = build_model(data, baseline)
@@ -825,6 +906,8 @@ def cmd_render(args: argparse.Namespace) -> dict[str, Any]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="idea_refinement.py", description=__doc__)
+    # main() removes --locale before parsing; it is listed here only for --help.
+    parser.add_argument("--locale", help=_t("help.locale"))
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, func: Callable[[argparse.Namespace], dict[str, Any]], help_: str) -> argparse.ArgumentParser:
@@ -832,17 +915,17 @@ def build_parser() -> argparse.ArgumentParser:
         command.set_defaults(func=func)
         return command
 
-    add("capabilities", cmd_capabilities, "顯示 Skill 版本與 CLI 契約（離線）")
-    locate = add("locate", cmd_locate, "檢查 idea-assessment 並列出可用的原評估")
-    locate.add_argument("--assessment", help="指定 assessment.json 或其資料夾")
-    locate.add_argument("--query", help="只列出資料夾名稱或想法名稱包含此字的評估")
-    locate.add_argument("--limit", type=int, default=10, help="最多列出幾筆，預設 10")
-    init = add("init", cmd_init, "在原評估資料夾建立 refinement-<日期> 資料夾")
-    init.add_argument("--assessment", required=True, help="原評估的 assessment.json 或其資料夾")
-    init.add_argument("--date", help="YYYY-MM-DD，預設今天")
-    render = add("render", cmd_render, "驗證 refinement.json，產生 report.html、report.md 與 chart.svg")
-    render.add_argument("refinement", help="refinement-v1 JSON 檔，必須放在 <原評估資料夾>/refinement-<日期>/")
-    render.add_argument("--theme", choices=THEMES, help="報告開啟時的主題，覆蓋設定檔；預設 auto（跟隨系統）")
+    add("capabilities", cmd_capabilities, _t("help.capabilities"))
+    locate = add("locate", cmd_locate, _t("help.locate"))
+    locate.add_argument("--assessment", help=_t("help.locate_assessment"))
+    locate.add_argument("--query", help=_t("help.query"))
+    locate.add_argument("--limit", type=int, default=10, help=_t("help.limit"))
+    init = add("init", cmd_init, _t("help.init"))
+    init.add_argument("--assessment", required=True, help=_t("help.init_assessment"))
+    init.add_argument("--date", help=_t("help.date"))
+    render = add("render", cmd_render, _t("help.render"))
+    render.add_argument("refinement", help=_t("help.refinement"))
+    render.add_argument("--theme", choices=THEMES, help=_t("help.theme"))
     return parser
 
 
@@ -850,8 +933,15 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    args = build_parser().parse_args(argv)
+    arguments, locale_option, locale_error = skill_i18n.split_locale_option(
+        sys.argv[1:] if argv is None else argv
+    )
+    requested = skill_i18n.requested_locale(locale_option, os.environ) or config_locale()
+    MESSAGES.select(requested, lambda message: print(message, file=sys.stderr))
     try:
+        if locale_error is not None:
+            raise CliError("USAGE_ERROR", _t("error.locale_missing_value"))
+        args = build_parser().parse_args(arguments)
         result = args.func(args)
     except CliError as exc:
         print(json.dumps({"error": {"code": exc.code, "message": str(exc)}}, ensure_ascii=False), file=sys.stderr)
@@ -859,6 +949,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(json.dumps({"error": {"code": "OS_ERROR", "message": str(exc)}}, ensure_ascii=False), file=sys.stderr)
         return 2
+    finally:
+        MESSAGES.select(None)
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

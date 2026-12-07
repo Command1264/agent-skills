@@ -2,6 +2,22 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [2.3.0] - 2026-12-07
+
+### Added
+
+- 訊息語言：`--locale <tag>` 參數或環境變數 `COMMAND1264_SKILLS_LOCALE` 選擇訊息語言，支援 `zh-TW`
+  （預設）與 `en`。只改變 `message` 與 stderr 文字；`code`、`path`、JSON 欄位與 exit code 不變。
+  未指定時輸出與 2.2.0 相同（#88）。
+- `capabilities` 新增 `locales` 與 `default_locale`。
+- 訊息檔 `locales/zh-TW.json`、`locales/en.json`，以及載入程式 `scripts/skill_i18n.py`（之後其他
+  Skill 會帶同一份）。安裝時需要 `locales/` 與整個 `scripts/` 資料夾。
+
+### Fixed
+
+- 以 `python -I` 執行 `google_routes.py` 或 `smoke_test.py` 時不再出現
+  `ModuleNotFoundError: No module named 'skill_i18n'`；入口腳本會先把自己的資料夾加進 `sys.path`。
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

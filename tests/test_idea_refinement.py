@@ -125,10 +125,10 @@ class IdeaRefinementCliTests(unittest.TestCase):
         self.json_out("render", str(refinement))
 
     def test_missing_dependency_fails_closed_with_install_hint(self):
-        lone = self.root / "lone" / "idea-refinement" / "scripts"
-        lone.mkdir(parents=True)
-        shutil.copy(SCRIPT, lone)
-        result = self.run_cli("locate", "--assessment", str(EXAMPLES), script=lone / SCRIPT.name, check=False)
+        # A whole installed Skill folder (scripts/ and locales/) without idea-assessment beside it.
+        lone = self.root / "lone" / "idea-refinement"
+        shutil.copytree(SKILL, lone, ignore=shutil.ignore_patterns("__pycache__"))
+        result = self.run_cli("locate", "--assessment", str(EXAMPLES), script=lone / "scripts" / SCRIPT.name, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DEPENDENCY_NOT_FOUND", result.stderr)
         self.assertIn("npx skills add", result.stderr)

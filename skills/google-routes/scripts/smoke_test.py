@@ -10,8 +10,16 @@ import sys
 from pathlib import Path
 from typing import Mapping, TextIO
 
+# Let sibling modules import when this file is loaded by path or run with
+# python -I, which leaves the script directory off sys.path.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
 import google_routes
 import google_routes_credentials
+import skill_i18n
+from google_routes_messages import MESSAGES, _t
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -21,6 +29,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Explicitly allow at most two billable Compute Routes requests",
     )
+    parser.add_argument("--locale", help="Message language, for example en or zh-TW")
     parser.add_argument("input", type=Path, help="Private query envelope outside the repository")
     return parser.parse_args(argv)
 
@@ -37,20 +46,50 @@ def run(
     stderr: TextIO = sys.stderr,
 ) -> int:
     arguments = parse_args(argv)
+    MESSAGES.select(
+        skill_i18n.requested_locale(arguments.locale, environ),
+        lambda message: print(message, file=stderr),
+    )
+    try:
+        return _run_smoke(
+            arguments,
+            environ=environ,
+            credential_path=credential_path,
+            platform_name=platform_name,
+            home=home,
+            transport=transport,
+            stdout=stdout,
+            stderr=stderr,
+        )
+    finally:
+        MESSAGES.select(None)
+
+
+def _run_smoke(
+    arguments: argparse.Namespace,
+    *,
+    environ: Mapping[str, str],
+    credential_path: Path | None,
+    platform_name: str | None,
+    home: Path | None,
+    transport: google_routes.Transport | None,
+    stdout: TextIO,
+    stderr: TextIO,
+) -> int:
     if not arguments.confirm_billable_smoke:
-        print("拒絕執行：缺少 --confirm-billable-smoke。", file=stderr)
+        print(_t("smoke.confirm_required"), file=stderr)
         return 2
     try:
         payload = json.loads(arguments.input.read_text(encoding="utf-8-sig"))
         validated = google_routes.validate_batch(payload)
     except (OSError, ValueError) as error:
         # ValueError covers JSONDecodeError, UnicodeDecodeError and InputError.
-        print(f"smoke input 無效：{type(error).__name__}", file=stderr)
+        print(_t("smoke.invalid_input", error_type=type(error).__name__), file=stderr)
         return 2
     requests = validated["requests"]
     modes = [item["travel_mode"] for item in requests]
     if len(requests) > 2 or any(modes.count(mode) > 1 for mode in set(modes)):
-        print("拒絕執行：最多兩筆，且每個 travel mode 最多一筆。", file=stderr)
+        print(_t("smoke.too_many"), file=stderr)
         return 2
     resolved_credential_path = credential_path or google_routes_credentials.default_credentials_path(
         platform_name=sys.platform if platform_name is None else platform_name,
@@ -63,13 +102,16 @@ def run(
             environ=environ,
         )
     except google_routes_credentials.CredentialError as error:
-        print(f"拒絕執行：{error.code}（{error.path}）。", file=stderr)
+        print(_t("smoke.credential_error", code=error.code, path=error.path), file=stderr)
         return 2
     # The release smoke authorization is a hard cap on actual HTTP calls, so each
     # selected mode gets exactly one attempt even though normal queries retry.
     print(
-        f"即將送出 {len(requests)} 筆付費 Compute Routes 請求（每筆只送一次，不重試）："
-        + "、".join(str(mode) for mode in modes),
+        _t(
+            "smoke.about_to_send",
+            count=len(requests),
+            modes=_t("list.separator").join(str(mode) for mode in modes),
+        ),
         file=stderr,
     )
     result, exit_code = google_routes.execute_batch(

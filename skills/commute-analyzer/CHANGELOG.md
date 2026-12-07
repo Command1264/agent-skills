@@ -2,6 +2,22 @@
 
 所有值得注意的變更都記錄在此。版本遵循 Semantic Versioning。
 
+## [2.3.0] - 2026-12-07
+
+### Added
+
+- 訊息語言：`--locale <tag>`、環境變數 `COMMAND1264_SKILLS_LOCALE` 或 config v2 的選填欄位 `locale`
+  選擇訊息與 Markdown 報告的語言，支援 `zh-TW`（預設）與 `en`。`run` 也讀預設位置 config 的
+  `locale`。選定非預設語言時，傳給 google-routes 子程序同一個環境變數（#91）。
+- `capabilities` 新增 `locales` 與 `default_locale`。
+- 訊息檔 `locales/zh-TW.json`、`locales/en.json`，以及與 google-routes 相同的 `scripts/skill_i18n.py`。
+  安裝時需要 `locales/` 與整個 `scripts/` 資料夾。
+- 發布 smoke `scripts/smoke_test.py` 新增 `--locale`。
+
+### Changed
+
+- 預設語言下的輸出、`plan_id`、result JSON 與 exit code 不變；`locale` 不計入 `plan_id`。
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

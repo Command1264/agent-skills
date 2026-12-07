@@ -35,6 +35,10 @@ def _load_commute_module():
 
 commute_analyzer = _load_commute_module()
 
+# Loading commute_analyzer put the script folder on sys.path.
+import skill_i18n  # noqa: E402
+from commute_messages import MESSAGES, _t  # noqa: E402
+
 DependencyRunner = Callable[
     [Path, str, object, dict[str, str]], tuple[int, str, str]
 ]
@@ -48,13 +52,36 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--confirm-billable-smoke",
         action="store_true",
-        help="明確允許最多兩筆可能計費的 Compute Routes request",
+        help=_t("smoke.help_confirm"),
     )
-    parser.add_argument("input", type=Path, help="Skill 目錄外的私人 execution plan")
+    parser.add_argument("--locale", help=_t("smoke.help_locale"))
+    parser.add_argument("input", type=Path, help=_t("smoke.help_input"))
     return parser.parse_args(argv)
 
 
 def run(
+    argv: list[str] | None = None,
+    *,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+    environ: Mapping[str, str] | None = None,
+    **options: object,
+) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    environment = os.environ if environ is None else environ
+    _, locale_option, _ = skill_i18n.split_locale_option(arguments)
+    diagnostics = sys.stderr if stderr is None else stderr
+    MESSAGES.select(
+        skill_i18n.requested_locale(locale_option, environment),
+        lambda message: print(message, file=diagnostics),
+    )
+    try:
+        return _run_smoke(arguments, stdout=stdout, stderr=stderr, environ=environ, **options)
+    finally:
+        MESSAGES.select(None)
+
+
+def _run_smoke(
     argv: list[str] | None = None,
     *,
     stdout: TextIO | None = None,
@@ -73,7 +100,7 @@ def run(
     if not arguments.confirm_billable_smoke:
         return _write_error(
             "SMOKE_CONFIRMATION_REQUIRED",
-            "缺少 --confirm-billable-smoke；未執行任何 Routes API request",
+            _t("smoke.confirm_required"),
             "$command",
             output,
             diagnostics,
@@ -83,7 +110,7 @@ def run(
     if commute_analyzer.is_within(input_path, commute_analyzer.public_source_boundary()):
         return _write_error(
             "PRIVATE_PLAN_REQUIRED",
-            "execution plan 必須保存在公開 repository 或 Skill 目錄外",
+            _t("smoke.plan_public"),
             "$input",
             output,
             diagnostics,
@@ -109,7 +136,7 @@ def run(
         except (OSError, json.JSONDecodeError) as error:
             raise commute_analyzer.InputError(
                 "INVALID_SMOKE_PLAN",
-                "私人 execution plan 無法讀取或不是有效 JSON",
+                _t("smoke.plan_unreadable"),
                 "$input",
             ) from error
         plan = commute_analyzer.validate_execution_plan(plan_value, now=effective_now)
@@ -130,13 +157,12 @@ def run(
         if not smoke_script.is_file():
             raise commute_analyzer.InputError(
                 "GOOGLE_ROUTES_SMOKE_UNAVAILABLE",
-                "google-routes 缺少發布 smoke runner；請更新 google-routes",
+                _t("smoke.runner_missing"),
                 "$.dependency",
             )
 
         print(
-            "即將執行發布 smoke：TWO_WHEELER 與 DRIVE 各一筆，"
-            "最多 2 次 HTTP request，重試 0 次。",
+            _t("smoke.about_to_run"),
             file=diagnostics,
         )
         smoke_stdout, smoke_exit = _execute_private_query(
@@ -200,7 +226,7 @@ def _build_smoke_query(plan: Mapping[str, object]) -> dict[str, object]:
     if set(selected) != set(SMOKE_MODES):
         raise commute_analyzer.InputError(
             "SMOKE_MODES_REQUIRED",
-            "發布 smoke 的 plan 必須同時包含 TWO_WHEELER 與 DRIVE",
+            _t("smoke.modes_required"),
             "$.schedule.travel_modes",
         )
     preview = commute_analyzer._require_object(plan.get("preview"), "$.preview")
@@ -258,7 +284,7 @@ def _execute_private_query(
     except OSError as error:
         raise commute_analyzer.InputError(
             "PRIVATE_SMOKE_INPUT_FAILED",
-            "無法建立暫時的私人 smoke query",
+            _t("smoke.temp_create_failed"),
             "$smoke",
         ) from error
     finally:
@@ -268,7 +294,7 @@ def _execute_private_query(
             except OSError as error:
                 raise commute_analyzer.InputError(
                     "PRIVATE_SMOKE_CLEANUP_FAILED",
-                    "無法刪除暫時的私人 smoke query",
+                    _t("smoke.temp_delete_failed"),
                     "$smoke",
                 ) from error
 
@@ -323,7 +349,7 @@ def _validate_smoke_evidence(
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
         raise commute_analyzer.InputError(
             "SMOKE_EVIDENCE_INVALID",
-            "google-routes smoke 未回傳符合兩筆、零重試上限的證據",
+            _t("smoke.evidence_invalid"),
             "$dependency.smoke_test",
         ) from error
     return {"status": smoke["status"], "results": normalized}
@@ -368,7 +394,7 @@ def _write_error(
         separators=(",", ":"),
     )
     stdout.write("\n")
-    print(f"發布 smoke 拒絕執行：{code}（{path}）。", file=stderr)
+    print(_t("smoke.refused", code=code, path=path), file=stderr)
     return 2
 
 
