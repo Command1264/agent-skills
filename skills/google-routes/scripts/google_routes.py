@@ -17,6 +17,12 @@ from typing import Any, Callable, Mapping, Protocol, TextIO
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+# Let sibling modules import when this file is loaded by path or run with
+# python -I, which leaves the script directory off sys.path.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
 import skill_i18n
 from google_routes_messages import DEFAULT_LOCALE, MESSAGES, _t
 

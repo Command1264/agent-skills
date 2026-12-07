@@ -11,6 +11,7 @@ import io
 import json
 import re
 import string
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,31 @@ def _run(argv, *, stdin_text: str = "", environ=None):
         environ={} if environ is None else environ,
     )
     return exit_code, stdout.getvalue(), stderr.getvalue()
+
+
+class IsolatedModeTests(unittest.TestCase):
+    """python -I leaves the script directory off sys.path; entry scripts must still import."""
+
+    def _run_isolated(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / script), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+
+    def test_google_routes_capabilities_runs_in_isolated_mode(self) -> None:
+        completed = self._run_isolated("google_routes.py", "capabilities")
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(json.loads(completed.stdout)["skill_version"], google_routes.SKILL_VERSION)
+
+    def test_smoke_test_help_runs_in_isolated_mode(self) -> None:
+        completed = self._run_isolated("smoke_test.py", "--help")
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("--confirm-billable-smoke", completed.stdout)
 
 
 class CatalogContentTests(unittest.TestCase):
