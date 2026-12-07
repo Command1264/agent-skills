@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Mapping
+from commute_messages import _t
 
 from commute_dependency import REQUIRED_GOOGLE_ROUTES, check_dependency_record
 from commute_common import (
@@ -73,7 +74,7 @@ def build_plan(
 
     selected_dates = _selected_dates(start, weeks, weekdays)
     if not selected_dates:
-        raise InputError("INVALID_INPUT", "沒有符合 weekdays 的取樣日期", "$.weekdays")
+        raise InputError("INVALID_INPUT", _t("plan.no_dates"), "$.weekdays")
     journeys = normalized["journeys"]
     assert isinstance(journeys, list)
     samples = _expand_samples(
@@ -85,7 +86,7 @@ def build_plan(
     ):
         raise InputError(
             "DEPARTURE_NOT_FUTURE",
-            "所有 departure_time 都必須晚於目前時間",
+            _t("plan.departures_past"),
             "$.start_date",
         )
     _require_plan_size(len(samples))
@@ -255,7 +256,7 @@ def validate_execution_plan(value: object, *, now: datetime) -> dict[str, object
     if plan.get("schema_version") == "1":
         raise InputError(
             "LEGACY_PLAN_REQUIRES_REGENERATION",
-            "commute-analyzer v2 不執行 plan v1；請以原始 config 與 request 重新執行 plan",
+            _t("plan.v1_not_supported"),
             "$.schema_version",
         )
     return _validate_execution_plan_v2(plan, now=now)
@@ -279,11 +280,11 @@ def _validate_execution_plan_v2(
     _reject_unknown(plan, fields, "$")
     _require_fields(plan, fields, "$", "INVALID_PLAN")
     if plan["schema_version"] != "2":
-        raise InputError("INVALID_PLAN", "schema_version 必須是 2", "$.schema_version")
+        raise InputError("INVALID_PLAN", _t("plan.schema_version"), "$.schema_version")
     if plan["plan_contract_version"] != "2.0.0":
         raise InputError(
             "INVALID_PLAN",
-            "plan_contract_version 必須是 2.0.0",
+            _t("plan.contract_version"),
             "$.plan_contract_version",
         )
     created_at = _nonempty_string(plan["created_at"], "$.created_at")
@@ -291,18 +292,18 @@ def _validate_execution_plan_v2(
         created = datetime.fromisoformat(created_at)
     except ValueError as exc:
         raise InputError(
-            "INVALID_PLAN", "created_at 必須是 ISO 8601 date-time", "$.created_at"
+            "INVALID_PLAN", _t("plan.created_at_format"), "$.created_at"
         ) from exc
     if created.tzinfo is None or created.utcoffset() is None:
         raise InputError(
-            "INVALID_PLAN", "created_at 必須包含 UTC offset", "$.created_at"
+            "INVALID_PLAN", _t("plan.created_at_offset"), "$.created_at"
         )
     plan_id = _nonempty_string(plan["plan_id"], "$.plan_id")
     content = {key: item for key, item in plan.items() if key != "plan_id"}
     if plan_id != _content_id(content):
         raise InputError(
             "PLAN_ID_MISMATCH",
-            "plan 內容已改變；請重新執行 plan，並使用新的 plan_id",
+            _t("plan.changed"),
             "$.plan_id",
         )
     _validate_input_compatibility(plan["input_compatibility"])
@@ -310,7 +311,7 @@ def _validate_execution_plan_v2(
 
     samples = plan["samples"]
     if not isinstance(samples, list) or not samples:
-        raise InputError("INVALID_PLAN", "samples 必須是非空 array", "$.samples")
+        raise InputError("INVALID_PLAN", _t("plan.samples_empty"), "$.samples")
     _require_plan_size(len(samples))
     journeys = _journeys_from_samples(samples)
 
@@ -320,7 +321,7 @@ def _validate_execution_plan_v2(
         start = date.fromisoformat(start_text)
     except ValueError as exc:
         raise InputError(
-            "INVALID_PLAN", "start_date 必須是 YYYY-MM-DD", "$.schedule.start_date"
+            "INVALID_PLAN", _t("plan.start_date_format"), "$.schedule.start_date"
         ) from exc
     weeks = _bounded_int(schedule.get("weeks"), "$.schedule.weeks", 1, 4)
     weekdays = _weekdays_at_path(schedule.get("weekdays"), "$.schedule.weekdays")
@@ -338,7 +339,7 @@ def _validate_execution_plan_v2(
     }
     if set(modes) != sample_modes:
         raise InputError(
-            "INVALID_PLAN", "travel_modes 與 samples 不一致", "$.schedule.travel_modes"
+            "INVALID_PLAN", _t("plan.travel_modes_mismatch"), "$.schedule.travel_modes"
         )
     selected_dates = _selected_dates(start, weeks, weekdays)
     _require_same(
@@ -360,7 +361,7 @@ def _validate_execution_plan_v2(
     )
     if len(samples) != len(expected_samples):
         raise InputError(
-            "INVALID_PLAN", "samples 未完整涵蓋 schedule 與 Journeys", "$.samples"
+            "INVALID_PLAN", _t("plan.samples_incomplete"), "$.samples"
         )
     for index, (actual, expected) in enumerate(zip(samples, expected_samples)):
         _require_same(
@@ -373,7 +374,7 @@ def _validate_execution_plan_v2(
     if "estimated_duration" not in preview:
         raise InputError(
             "INVALID_PLAN",
-            "plan 缺少預估執行時間，可能由舊版產生；請重新執行 plan",
+            _t("plan.missing_estimate"),
             "$.preview.estimated_duration",
         )
     rate_limit_qpm = _bounded_int(
@@ -393,7 +394,7 @@ def _validate_execution_plan_v2(
         if departure <= now.astimezone(departure.tzinfo):
             raise InputError(
                 "PLAN_EXPIRED",
-                "plan 含有已到期的 departure_time；請重新執行 plan",
+                _t("plan.expired"),
                 f"$.samples[{index}].departure_time",
             )
     return dict(plan)
@@ -410,7 +411,7 @@ def _journeys_from_samples(samples: list[object]) -> list[dict[str, object]]:
         direction = sample.get("direction")
         if direction not in {"outbound", "return"}:
             raise InputError(
-                "INVALID_PLAN", "direction 必須是 outbound 或 return", f"{path}.direction"
+                "INVALID_PLAN", _t("plan.direction"), f"{path}.direction"
             )
         journey = journeys.setdefault(
             journey_id, {"id": journey_id, "label": label, "outbound": None, "return": None}
@@ -423,7 +424,7 @@ def _journeys_from_samples(samples: list[object]) -> list[dict[str, object]]:
         if journey["outbound"] is None or journey["return"] is None:
             raise InputError(
                 "INVALID_PLAN",
-                "每個 Journey 必須同時包含 outbound 與 return",
+                _t("plan.journey_directions"),
                 "$.samples",
             )
     return list(journeys.values())
@@ -435,12 +436,12 @@ def _require_same(
     """Raise INVALID_PLAN at the first key whose value differs from the rebuild."""
     for key in sorted(set(actual) | set(expected)):
         if key not in expected:
-            raise InputError("INVALID_PLAN", "包含未知欄位", f"{path}.{key}")
+            raise InputError("INVALID_PLAN", _t("plan.unknown_field"), f"{path}.{key}")
         if key not in actual:
-            raise InputError("INVALID_PLAN", "缺少必要欄位", f"{path}.{key}")
+            raise InputError("INVALID_PLAN", _t("plan.missing_field"), f"{path}.{key}")
         if actual[key] != expected[key] or type(actual[key]) is not type(expected[key]):
             raise InputError(
-                "INVALID_PLAN", f"{key} 與 plan 的其他內容不一致", f"{path}.{key}"
+                "INVALID_PLAN", _t("plan.field_mismatch", field=key), f"{path}.{key}"
             )
 
 
@@ -465,7 +466,7 @@ def _validate_input_compatibility(value: object) -> None:
     if pair not in {("1", "1", "v1_to_v2"), ("2", "2", None)}:
         raise InputError(
             "INVALID_PLAN",
-            "input_compatibility 與 adapter 不一致",
+            _t("plan.adapter_mismatch"),
             "$.input_compatibility",
         )
 
@@ -476,7 +477,7 @@ def _validate_plan_dependency(value: object) -> None:
 
 def _validate_resolved_points(value: object, path: str) -> list[dict[str, object]]:
     if not isinstance(value, list) or not 2 <= len(value) <= 12:
-        raise InputError("INVALID_PLAN", "points 必須包含 2 到 12 個項目", path)
+        raise InputError("INVALID_PLAN", _t("plan.points_count"), path)
     points: list[dict[str, object]] = []
     labels: set[str] = set()
     for index, item in enumerate(value):
@@ -489,7 +490,7 @@ def _validate_resolved_points(value: object, path: str) -> list[dict[str, object
         label = _label(point["label"], f"{item_path}.label", "INVALID_PLAN")
         if label in labels:
             raise InputError(
-                "INVALID_PLAN", "Point label 不得重複", f"{item_path}.label"
+                "INVALID_PLAN", _t("plan.point_label_duplicate"), f"{item_path}.label"
             )
         labels.add(label)
         points.append(
@@ -513,7 +514,7 @@ def _plan_start_date(value: object, today: date) -> date:
     try:
         return date.fromisoformat(text)
     except ValueError as exc:
-        raise InputError("INVALID_INPUT", "必須是 YYYY-MM-DD", "$.start_date") from exc
+        raise InputError("INVALID_INPUT", _t("input.date_format"), "$.start_date") from exc
 
 
 def _confirmation_threshold(value: object, path: str) -> int:
@@ -521,7 +522,7 @@ def _confirmation_threshold(value: object, path: str) -> int:
     if type(value) is not int or not 1 <= value <= MAXIMUM_CONFIRMATION_THRESHOLD:
         raise InputError(
             "INVALID_INPUT",
-            f"必須是 1 到 {MAXIMUM_CONFIRMATION_THRESHOLD} 的整數；門檻只能調低，不能提高",
+            _t("input.threshold_range", maximum=MAXIMUM_CONFIRMATION_THRESHOLD),
             path,
         )
     return value
@@ -541,7 +542,6 @@ def _require_plan_size(request_count: int) -> None:
     if request_count > MAXIMUM_PLAN_REQUESTS:
         raise InputError(
             "PLAN_TOO_LARGE",
-            f"這個 plan 有 {request_count} 筆付費請求，超過上限 {MAXIMUM_PLAN_REQUESTS} 筆；"
-            "請減少行程、週數、星期或交通方式",
+            _t("plan.too_large", count=request_count, maximum=MAXIMUM_PLAN_REQUESTS),
             "$.preview.request_count",
         )

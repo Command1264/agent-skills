@@ -238,7 +238,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.2.0",
+                "skill_version": "2.3.0",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -270,6 +270,8 @@ class CapabilitiesTests(unittest.TestCase):
                 "default_confirmation_threshold": 20,
                 "maximum_confirmation_threshold": 20,
                 "maximum_plan_requests": 1000,
+                "locales": ["en", "zh-TW"],
+                "default_locale": "zh-TW",
             },
         )
 

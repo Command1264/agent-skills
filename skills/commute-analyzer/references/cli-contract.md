@@ -10,13 +10,34 @@ CLI 使用 Python 3.11+、UTF-8 JSON 與 stdin/stdout。stdout 永遠只有一�
 
 | 版本 | 目前值 | 何時改變 |
 | --- | --- | --- |
-| `skill_version` | `2.2.0` | 每次發布有變更時，見 `CHANGELOG.md` |
+| `skill_version` | `2.3.0` | 每次發布有變更時，見 `CHANGELOG.md` |
 | `cli_contract_version` | `2.0.0` | 命令、參數、exit code 或錯誤碼不相容改變時升 major |
 | config／plan request schema | `1`、`2` | 檔案格式改變時新增版本，`capabilities` 列出仍接受的版本 |
 | plan／result schema | `2` | 同上；plan v1 已不接受，需重新執行 `plan` |
 | `analysis_contract_version`（result 內） | `2.0.0` | 統計方法或 result 欄位意義改變時 |
 
 `required_google_routes` 是另一個軸：它描述需要的 google-routes 能力，不是本 Skill 的版本。
+
+## 訊息語言
+
+每個命令都可加上 `--locale <tag>`（位置不限，也可寫成 `--locale=<tag>`）。人類可讀的文字（error 的
+`message`、stderr 診斷與 Markdown 報告）依下列順序選擇語言：
+
+1. `--locale <tag>` 參數。
+2. 環境變數 `COMMAND1264_SKILLS_LOCALE`（本 Skill 庫共用）。
+3. config v2 的選填欄位 `locale`。`plan --config PATH` 讀該檔，其他命令讀預設位置的 config；
+   config 不存在或無法讀取時略過這一層，不讓命令失敗。
+4. 預設 `zh-TW`。
+
+支援的語言列在 `capabilities` 的 `locales`（目前 `en`、`zh-TW`），預設值在 `default_locale`。
+語言代碼不分大小寫，`_` 等同 `-`；沒有完全相同的代碼時改用主要語言（`en-US` → `en`）。
+找不到對應語言時在 stderr 警告並改用預設語言，命令照常執行。`--locale` 沒有值時回 exit `2`、
+`USAGE_ERROR`。不會偵測作業系統語言。選定的語言不是預設語言時，呼叫 google-routes 會帶上
+`COMMAND1264_SKILLS_LOCALE`，讓它的訊息使用同一種語言。
+
+語言不影響 `code`、`path`、JSON 欄位、schema version、`plan_id` 或 exit code。result JSON 的
+`ranking_exclusion_reasons` 保持繁體中文（資料），只在報告中依語言顯示。config 的 `locale` 不是字串
+時，`config check`、`plan` 回 `INVALID_CONFIG`、path `$config.locale`。
 
 ## `capabilities`
 

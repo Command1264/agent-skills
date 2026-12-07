@@ -106,6 +106,11 @@ Get-Content -Raw -Encoding UTF8 "$work\plan.json" | python scripts/commute_analy
 [`examples/plan-request-v2.json`](examples/plan-request-v2.json)、[`examples/plan-v2.json`](examples/plan-v2.json)
 與 [`examples/result-v2.json`](examples/result-v2.json)。
 
+訊息與 Markdown 報告預設為繁體中文。使用者用英文溝通時，每個命令加上 `--locale en`，或設定環境變數
+`COMMAND1264_SKILLS_LOCALE=en`；使用者希望固定語言時，可請使用者在 config v2 加上 `"locale": "en"`。
+commute-analyzer 會把選好的語言傳給 google-routes。語言只改變 `message`、stderr 與報告文字，`code`、
+`path`、JSON 欄位、`plan_id` 與 exit code 不變，所以判斷結果時一律看 `code`。
+
 首次發布或 provider 邊界改變時，維護者依 [`references/smoke-test.md`](references/smoke-test.md)
 執行兩筆、零重試的真實 API smoke；一般分析使用 `run`，不使用發布 runner。
 

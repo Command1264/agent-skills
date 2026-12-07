@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Callable, Mapping
+from commute_messages import _t
 
 from commute_common import (
     InputError,
@@ -69,7 +70,7 @@ def discover_google_routes(
             return candidate.resolve()
     raise InputError(
         "GOOGLE_ROUTES_NOT_FOUND",
-        "找不到可執行的 google-routes Skill。請先執行：" + INSTALL_COMMAND,
+        _t("dependency.not_found", command=INSTALL_COMMAND),
     )
 
 
@@ -80,7 +81,7 @@ def validate_google_routes_capabilities(
     required = REQUIRED_GOOGLE_ROUTES
     problems: list[str] = []
     if not isinstance(value, dict):
-        problems.append("capabilities 不是 JSON object")
+        problems.append(_t("dependency.not_object"))
         capabilities_value: dict[str, object] = {}
     else:
         capabilities_value = value
@@ -88,24 +89,24 @@ def validate_google_routes_capabilities(
     skill_version = capabilities_value.get("skill_version")
     cli_contract_version = capabilities_value.get("cli_contract_version")
     if capabilities_value.get("skill_name") != "google-routes":
-        problems.append("skill_name 必須是 google-routes")
+        problems.append(_t("dependency.skill_name"))
     if _major(skill_version) != required["skill_major"]:
-        problems.append(f"skill_version major 必須是 {required['skill_major']}")
+        problems.append(_t("dependency.skill_major", major=required["skill_major"]))
     if _major(cli_contract_version) != required["cli_contract_major"]:
         problems.append(
-            f"cli_contract_version major 必須是 {required['cli_contract_major']}"
+            _t("dependency.contract_major", major=required["cli_contract_major"])
         )
     if required["schema_version"] not in _string_list(
         capabilities_value.get("schema_versions")
     ):
-        problems.append(f"必須支援 schema version {required['schema_version']}")
+        problems.append(_t("dependency.schema_version", version=required["schema_version"]))
     modes = set(_string_list(capabilities_value.get("travel_modes")))
     if not set(required["travel_modes"]).issubset(modes):
-        problems.append("必須支援 " + " 與 ".join(required["travel_modes"]))
+        problems.append(_t("dependency.travel_modes", modes=_t("list.and").join(required["travel_modes"])))
     if required["output_profile"] not in _string_list(
         capabilities_value.get("output_profiles")
     ):
-        problems.append(f"必須支援 {required['output_profile']} profile")
+        problems.append(_t("dependency.output_profile", profile=required["output_profile"]))
     limits_value = capabilities_value.get("itinerary_limits")
     limits = limits_value if isinstance(limits_value, dict) else {}
     expected_limits = {
@@ -115,10 +116,10 @@ def validate_google_routes_capabilities(
     }
     for key, expected in expected_limits.items():
         if limits.get(key) != expected or type(limits.get(key)) is not type(expected):
-            problems.append(f"itinerary_limits.{key} 必須是 {expected}")
+            problems.append(_t("dependency.limit", field=key, expected=expected))
     if _strict_int(capabilities_value.get("max_retries")) != required["max_retries"]:
         problems.append(
-            f"max_retries 必須是 {required['max_retries']}（plan 預覽依此計算最多 HTTP request）"
+            _t("dependency.max_retries", value=required["max_retries"])
         )
     if (
         _strict_int(capabilities_value.get("unconfirmed_request_limit"))
@@ -127,17 +128,20 @@ def validate_google_routes_capabilities(
         != required["request_confirmation_field"]
     ):
         problems.append(
-            "必須支援 unconfirmed_request_limit "
-            f"{required['unconfirmed_request_limit']} 與 "
-            f"{required['request_confirmation_field']}（google-routes 2.2.0 以上）"
+            _t(
+                "dependency.confirmation",
+                limit=required["unconfirmed_request_limit"],
+                field=required["request_confirmation_field"],
+            )
         )
     if problems:
         raise InputError(
             "GOOGLE_ROUTES_INCOMPATIBLE",
-            "已找到 google-routes，但能力不相容："
-            + "；".join(problems)
-            + "。請更新 google-routes："
-            + INSTALL_COMMAND,
+            _t(
+                "dependency.incompatible",
+                problems=_t("list.problems").join(problems),
+                command=INSTALL_COMMAND,
+            ),
         )
     return {
         "path": str(dependency_path.resolve()),
@@ -174,17 +178,17 @@ def check_dependency_record(value: object) -> None:
         if _major(version) != required[major_key]:
             raise InputError(
                 "INVALID_PLAN",
-                f"{key} major 必須是 {required[major_key]}",
+                _t("dependency.plan_major", field=key, major=required[major_key]),
                 f"$.dependency.{key}",
             )
     for key in ("schema_version", "travel_modes", "output_profile"):
         if dependency[key] != required[key]:
-            raise InputError("INVALID_PLAN", f"{key} 不相容", f"$.dependency.{key}")
+            raise InputError("INVALID_PLAN", _t("dependency.plan_field", field=key), f"$.dependency.{key}")
     limits = _require_object(dependency["itinerary_limits"], "$.dependency.itinerary_limits")
     if limits != required["itinerary_limits"]:
         raise InputError(
             "INVALID_PLAN",
-            "itinerary_limits 不相容",
+            _t("dependency.plan_limits"),
             "$.dependency.itinerary_limits",
         )
 
@@ -203,7 +207,7 @@ def verify_dependency(
     if exit_code != 0:
         raise InputError(
             "GOOGLE_ROUTES_INCOMPATIBLE",
-            "google-routes capabilities 執行失敗。請更新 google-routes：" + INSTALL_COMMAND,
+            _t("dependency.capabilities_failed", command=INSTALL_COMMAND),
             error_path,
         )
     try:
@@ -211,8 +215,7 @@ def verify_dependency(
     except json.JSONDecodeError as exc:
         raise InputError(
             "GOOGLE_ROUTES_INCOMPATIBLE",
-            "google-routes capabilities 未回傳有效 JSON。請更新 google-routes："
-            + INSTALL_COMMAND,
+            _t("dependency.capabilities_json", command=INSTALL_COMMAND),
             error_path,
         ) from exc
     return validate_google_routes_capabilities(capabilities_value, dependency_path)
@@ -229,7 +232,7 @@ def verify_planned_dependency(
     if discovered_path != planned_path.resolve():
         raise InputError(
             "PLAN_DEPENDENCY_CHANGED",
-            "目前解析的 google-routes 路徑與 plan 不同；請重新執行 plan",
+            _t("dependency.path_changed"),
             "$.dependency.path",
         )
     current = verify_dependency(
@@ -238,7 +241,7 @@ def verify_planned_dependency(
     if current != planned:
         raise InputError(
             "PLAN_DEPENDENCY_CHANGED",
-            "google-routes 能力或路徑已改變；請重新執行 plan",
+            _t("dependency.changed"),
             "$.dependency",
         )
     return discovered_path
@@ -267,7 +270,7 @@ def _call_dependency(
     except OSError as error:
         raise InputError(
             "GOOGLE_ROUTES_PROCESS_FAILED",
-            "無法啟動 google-routes；請確認 Python 與 Skill 安裝後重新執行 plan",
+            _t("dependency.cannot_start"),
             "$.dependency",
         ) from error
 
