@@ -25,7 +25,7 @@ if _SCRIPT_DIR not in sys.path:
 import skill_i18n  # noqa: E402
 
 SCHEMA_VERSION = 1
-SKILL_VERSION = "1.2.0"
+SKILL_VERSION = "1.2.1"
 CLI_CONTRACT_VERSION = "1.0.0"
 APP_DIR = Path("command1264-skills") / "idea-refinement"
 CONFIG_ENV = "IDEA_REFINEMENT_CONFIG"
@@ -147,7 +147,6 @@ def discover_dependency() -> Path:
         candidates.append(Path(override).expanduser())
     candidates += [
         Path(__file__).resolve().parents[2] / DEPENDENCY,
-        Path.cwd() / ".agents" / "skills" / DEPENDENCY,
         Path.home() / ".agents" / "skills" / DEPENDENCY,
     ]
     for candidate in candidates:

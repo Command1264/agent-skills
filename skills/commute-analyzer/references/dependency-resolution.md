@@ -7,8 +7,10 @@
 
 1. `GOOGLE_ROUTES_SKILL_DIR` 指定的目錄。
 2. 與 `commute-analyzer` 相鄰的 `google-routes` 目錄。
-3. 目前專案的 `.agents/skills/google-routes`。
-4. 使用者目錄的 `.agents/skills/google-routes`。
+3. 使用者目錄的 `.agents/skills/google-routes`。
+
+不搜尋目前目錄的 `.agents/skills`：在不可信的 repository 執行時，該 repository 可以放一個假的
+`google-routes`，讓它的程式被執行（#112）。安裝在專案內的 Skill 會放在一起，由第 2 項找到。
 
 第一個同時包含 `SKILL.md` 與 `scripts/google_routes.py` 的候選會被選中。plan 的
 `dependency.path` 會顯示實際解析路徑，方便稽核。執行 `run` 時會再次檢查同一路徑及

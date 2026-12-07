@@ -87,7 +87,6 @@ def _run_smoke(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     environ: Mapping[str, str] | None = None,
-    cwd: Path | None = None,
     home: Path | None = None,
     now: datetime | None = None,
     dependency_runner: DependencyRunner | None = None,
@@ -117,7 +116,6 @@ def _run_smoke(
         )
 
     effective_now = datetime.now(timezone.utc) if now is None else now
-    effective_cwd = Path.cwd() if cwd is None else cwd
     effective_home = Path.home() if home is None else home
     runner = (
         commute_analyzer._run_google_routes
@@ -147,7 +145,6 @@ def _run_smoke(
             commute_analyzer.discover_google_routes(
                 environ=environment,
                 commute_skill_dir=SKILL_DIR,
-                cwd=effective_cwd,
                 home=effective_home,
             ),
             environment,

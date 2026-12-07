@@ -48,7 +48,6 @@ def discover_google_routes(
     *,
     environ: Mapping[str, str],
     commute_skill_dir: Path,
-    cwd: Path,
     home: Path,
 ) -> Path:
     candidates: list[Path] = []
@@ -58,7 +57,6 @@ def discover_google_routes(
     candidates.extend(
         [
             commute_skill_dir.parent / "google-routes",
-            cwd / ".agents" / "skills" / "google-routes",
             home / ".agents" / "skills" / "google-routes",
         ]
     )

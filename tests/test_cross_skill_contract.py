@@ -108,7 +108,6 @@ class CrossSkillContractTests(unittest.TestCase):
             runner = InProcessGoogleRoutes(credential)
             common = {
                 "environ": {},
-                "cwd": root,
                 "home": root / "home",
                 "platform_name": "linux",
                 "now": NOW,
