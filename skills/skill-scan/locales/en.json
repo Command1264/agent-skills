@@ -1,0 +1,16 @@
+{
+  "error.context_negative": "--context cannot be negative.",
+  "error.locale_missing_value": "--locale needs a language tag, for example --locale en",
+  "error.missing_issues": "{path} has no issues list; it does not look like a SkillSpector JSON report.",
+  "error.not_json": "{path} is not valid JSON ({reason}, line {line}). Run SkillSpector with --format json and make sure nothing else is mixed into stdout.",
+  "error.read_report": "Cannot read report {path}: {reason}",
+  "error.root_not_dir": "--root {root} is not a folder; pass the local directory that was scanned.",
+  "help.context": "lines of context around each finding (default 2)",
+  "help.description": "Condense a SkillSpector JSON report into a triage digest.",
+  "help.locale": "language of messages, for example en or zh-TW",
+  "help.min_severity": "omit findings below this severity from the list (counts still include them)",
+  "help.report": "SkillSpector JSON report",
+  "help.root": "local directory that was scanned",
+  "locale.catalog_invalid": "The message catalog for {locale} is invalid; using {default}",
+  "locale.unsupported": "Unsupported locale {requested}; using {default}. Available: {available}"
+}

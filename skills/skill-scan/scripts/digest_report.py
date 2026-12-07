@@ -10,15 +10,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
+
+# python -I leaves the script folder off sys.path.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import skill_i18n  # noqa: E402
 
 SCHEMA = "skill-scan-digest/v1"
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 RANK = {name: index for index, name in enumerate(SEVERITIES)}
 MAX_CONTEXT_LOCATIONS = 5
 MAX_LINE_CHARS = 300
+DEFAULT_LOCALE = "zh-TW"
+MESSAGES = skill_i18n.Messages(Path(__file__).resolve().parent.parent / "locales", DEFAULT_LOCALE)
+_t = MESSAGES.text
 
 
 class DigestError(Exception):
@@ -34,16 +45,13 @@ def _load_report(path: Path) -> dict[str, Any]:
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
-        raise DigestError(f"無法讀取報告 {path}: {exc}") from exc
+        raise DigestError(_t("error.read_report", path=path, reason=exc)) from exc
     try:
         report = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise DigestError(
-            f"{path} 不是有效的 JSON（{exc.msg}，第 {exc.lineno} 行）。"
-            "請確認用 --format json 執行，且 stdout 沒有混入其他文字。"
-        ) from exc
+        raise DigestError(_t("error.not_json", path=path, reason=exc.msg, line=exc.lineno)) from exc
     if not isinstance(report, dict) or not isinstance(report.get("issues"), list):
-        raise DigestError(f"{path} 缺少 issues 清單，不像 SkillSpector 的 JSON 報告。")
+        raise DigestError(_t("error.missing_issues", path=path))
     return report
 
 
@@ -176,31 +184,48 @@ def build_digest(report: dict[str, Any], root: Path, radius: int, min_severity: 
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("report", type=Path, help="SkillSpector JSON report")
-    parser.add_argument("--root", type=Path, required=True, help="local directory that was scanned")
-    parser.add_argument("--context", type=int, default=2, help="lines of context around each finding (default 2)")
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=_t("help.description"))
+    parser.add_argument("report", type=Path, help=_t("help.report"))
+    parser.add_argument("--root", type=Path, required=True, help=_t("help.root"))
+    parser.add_argument("--context", type=int, default=2, help=_t("help.context"))
     parser.add_argument(
         "--min-severity",
         type=str.upper,
         choices=SEVERITIES,
         default="INFO",
-        help="omit findings below this severity from the list (counts still include them)",
+        help=_t("help.min_severity"),
     )
-    args = parser.parse_args(argv)
+    # Already removed by split_locale_option; declared so --help lists it.
+    parser.add_argument("--locale", metavar="TAG", help=_t("help.locale"))
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
+    arguments, locale_option, locale_error = skill_i18n.split_locale_option(
+        sys.argv[1:] if argv is None else argv
+    )
+    MESSAGES.select(
+        skill_i18n.requested_locale(locale_option, os.environ),
+        lambda message: print(message, file=sys.stderr),
+    )
     try:
+        if locale_error is not None:
+            raise DigestError(_t("error.locale_missing_value"))
+        args = build_parser().parse_args(arguments)
         if not args.root.is_dir():
-            raise DigestError(f"--root {args.root} 不是資料夾；請傳入實際被掃描的本機目錄。")
+            raise DigestError(_t("error.root_not_dir", root=args.root))
         if args.context < 0:
-            raise DigestError("--context 不能是負數。")
+            raise DigestError(_t("error.context_negative"))
         report = _load_report(args.report)
         digest = build_digest(report, args.root.resolve(), args.context, args.min_severity)
     except DigestError as exc:
         print(f"digest_report: {exc}", file=sys.stderr)
         return 2
+    finally:
+        MESSAGES.select(None)
     json.dump(digest, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
     return 0
