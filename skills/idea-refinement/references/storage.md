@@ -24,8 +24,10 @@
 
 1. 環境變數 `IDEA_ASSESSMENT_SKILL_DIR`
 2. 與本 Skill 同層的 `idea-assessment`
-3. 目前目錄的 `.agents/skills/idea-assessment`
-4. 使用者主目錄的 `.agents/skills/idea-assessment`
+3. 使用者主目錄的 `.agents/skills/idea-assessment`
+
+不搜尋目前目錄的 `.agents/skills`：在不可信的 repository 執行時，該 repository 可以放一個假的
+`idea-assessment`，讓它的程式被執行（#112）。安裝在專案內的 Skill 會放在一起，由第 2 項找到。
 
 找不到或不相容時指令停止並顯示 `npx skills add Command1264/agent-skills`；不會自動安裝，也不會改用內建的評分標準。
 

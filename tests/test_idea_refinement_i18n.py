@@ -106,7 +106,7 @@ class LocaleCliTests(unittest.TestCase):
         value = json.loads(self.run_cli("capabilities").stdout)
         self.assertEqual(value["locales"], ["en", "zh-TW"])
         self.assertEqual(value["default_locale"], "zh-TW")
-        self.assertEqual(value["skill_version"], "1.2.0")
+        self.assertEqual(value["skill_version"], "1.2.1")
 
     def test_default_report_is_traditional_chinese(self):
         folder, refinement = self.idea_folder()

@@ -2,6 +2,13 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.2.1] - 2026-12-07
+
+### Security
+
+- 尋找 idea-assessment 時不再搜尋目前目錄的 `.agents/skills`。在不可信的 repository 執行時，該 repository
+  可以放一個假的 idea-assessment 讓它的程式被執行。現在只看環境變數、相鄰目錄與使用者主目錄（#112）。
+
 ## [1.2.0] - 2026-12-07
 
 ### Added
