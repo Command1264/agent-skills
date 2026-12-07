@@ -78,7 +78,6 @@ class _Cli:
             stdout=stdout,
             stderr=stderr,
             environ=merged,
-            cwd=self.root,
             home=self.root / "home",
             platform_name="linux",
             now=NOW,

@@ -240,7 +240,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.4.0",
+                "skill_version": "2.4.1",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -293,7 +293,6 @@ class DependencyTests(unittest.TestCase):
                 commute_analyzer.discover_google_routes(
                     environ={},
                     commute_skill_dir=root / "commute-analyzer",
-                    cwd=root / "project",
                     home=root / "home",
                 )
 
@@ -309,19 +308,37 @@ class DependencyTests(unittest.TestCase):
             commute_dir = root / "installed" / "commute-analyzer"
             override = root / "override" / "google-routes"
             sibling = commute_dir.parent / "google-routes"
-            project = root / "project" / ".agents" / "skills" / "google-routes"
             user = root / "home" / ".agents" / "skills" / "google-routes"
-            for candidate in (override, sibling, project, user):
+            for candidate in (override, sibling, user):
                 self._make_skill(candidate)
 
             selected = commute_analyzer.discover_google_routes(
                 environ={"GOOGLE_ROUTES_SKILL_DIR": str(override)},
                 commute_skill_dir=commute_dir,
-                cwd=root / "project",
                 home=root / "home",
             )
 
         self.assertEqual(selected, override.resolve())
+
+    def test_google_routes_in_current_directory_is_ignored(self) -> None:
+        # An untrusted repository must not supply google-routes through .agents/skills (#112).
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            self._make_skill(project / ".agents" / "skills" / "google-routes")
+            previous = Path.cwd()
+            os.chdir(project)
+            try:
+                with self.assertRaises(commute_analyzer.InputError) as context:
+                    commute_analyzer.discover_google_routes(
+                        environ={},
+                        commute_skill_dir=root / "installed" / "commute-analyzer",
+                        home=root / "home",
+                    )
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(context.exception.code, "GOOGLE_ROUTES_NOT_FOUND")
 
     def test_incompatible_google_routes_capabilities_fail_closed(self) -> None:
         capabilities = {
@@ -449,7 +466,6 @@ class DependencyTests(unittest.TestCase):
                 stdout=stdout,
                 stderr=io.StringIO(),
                 environ={"GOOGLE_ROUTES_SKILL_DIR": str(google_routes)},
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc),
@@ -824,7 +840,6 @@ class PlanTests(unittest.TestCase):
                 stdout=stdout,
                 stderr=stderr,
                 environ={"GOOGLE_ROUTES_SKILL_DIR": str(google_routes)},
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc),
@@ -870,7 +885,6 @@ class PlanTests(unittest.TestCase):
                 stdout=stdout,
                 stderr=stderr,
                 environ={"GOOGLE_ROUTES_SKILL_DIR": str(google_routes)},
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
@@ -923,7 +937,6 @@ class PlanTests(unittest.TestCase):
                     "APPDATA": str(root / "legacy-roaming"),
                     "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
                 },
-                cwd=root,
                 home=home,
                 platform_name="win32",
                 now=datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc),
@@ -1150,7 +1163,6 @@ class RunTests(unittest.TestCase):
                 stdout=stdout,
                 stderr=io.StringIO(),
                 environ={},
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc),
@@ -1249,7 +1261,6 @@ class RunTests(unittest.TestCase):
                     "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
                     "XDG_DATA_HOME": str(root / "data"),
                 },
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2026, 9, 12, 12, 5, tzinfo=timezone.utc),
@@ -1327,7 +1338,6 @@ class RunTests(unittest.TestCase):
                     "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
                     "XDG_DATA_HOME": str(root / "data"),
                 },
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
@@ -1506,7 +1516,6 @@ class RunTests(unittest.TestCase):
                     "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
                     "XDG_DATA_HOME": str(root / "data"),
                 },
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
@@ -1594,7 +1603,6 @@ class RunTests(unittest.TestCase):
                     "LOCALAPPDATA": str(root / "legacy-local"),
                     "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
                 },
-                cwd=root,
                 home=home,
                 platform_name="win32",
                 now=datetime(2026, 9, 12, 12, 5, tzinfo=timezone.utc),
@@ -1692,7 +1700,6 @@ class RunTests(unittest.TestCase):
                     "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
                     "XDG_DATA_HOME": str(root / "data"),
                 },
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2026, 9, 12, 12, 5, tzinfo=timezone.utc),
@@ -1746,7 +1753,6 @@ class RunTests(unittest.TestCase):
                 stdout=stdout,
                 stderr=io.StringIO(),
                 environ={"GOOGLE_ROUTES_SKILL_DIR": str(google_routes)},
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2026, 9, 12, 12, 5, tzinfo=timezone.utc),
@@ -1794,7 +1800,6 @@ class RunTests(unittest.TestCase):
                 stdout=stdout,
                 stderr=io.StringIO(),
                 environ={},
-                cwd=root / "project",
                 home=root / "home",
                 platform_name="linux",
                 now=datetime(2026, 9, 12, 12, 5, tzinfo=timezone.utc),
@@ -2144,7 +2149,6 @@ class PaidRequestLimitTests(unittest.TestCase):
                     "GOOGLE_ROUTES_SKILL_DIR": str(google_routes),
                     "XDG_DATA_HOME": str(root / "data"),
                 },
-                cwd=root,
                 home=root / "home",
                 platform_name="linux",
                 now=self.NOW + timedelta(minutes=5),
@@ -2958,7 +2962,6 @@ class Issue72InputSafetyTests(unittest.TestCase):
                     stdout=stdout,
                     stderr=io.StringIO(),
                     environ={},
-                    cwd=ROOT,
                     home=ROOT / "never-used-home",
                     platform_name="linux",
                     now=self.NOW,

@@ -63,7 +63,7 @@ from commute_storage import (
 )
 
 
-SKILL_VERSION = "2.4.0"
+SKILL_VERSION = "2.4.1"
 # Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
 DEFAULT_LOCALE_CHANGE_NOT_BEFORE = "2027-02-02"
 CLI_CONTRACT_VERSION = "2.0.0"
@@ -191,7 +191,6 @@ def _run_command(
     stdout: TextIO,
     stderr: TextIO,
     environ: Mapping[str, str],
-    cwd: Path | None = None,
     home: Path | None = None,
     platform_name: str | None = None,
     now: datetime | None = None,
@@ -259,7 +258,6 @@ def _run_command(
         try:
             request_value = _read_json(stdin, "plan request")
             effective_home = Path.home() if home is None else home
-            effective_cwd = Path.cwd() if cwd is None else cwd
             effective_platform = sys.platform if platform_name is None else platform_name
             if config_argument:
                 config_path = Path(config_argument)
@@ -275,7 +273,6 @@ def _run_command(
             dependency_path = discover_google_routes(
                 environ=environ,
                 commute_skill_dir=commute_skill_dir,
-                cwd=effective_cwd,
                 home=effective_home,
             )
             runner = _run_google_routes if dependency_runner is None else dependency_runner
@@ -303,7 +300,6 @@ def _run_command(
                 # Checked before any paid request, not after.
                 require_private_output_dir(Path(output_argument))
             effective_home = Path.home() if home is None else home
-            effective_cwd = Path.cwd() if cwd is None else cwd
             effective_platform = sys.platform if platform_name is None else platform_name
             effective_now = datetime.now(timezone.utc) if now is None else now
             plan = validate_execution_plan(
@@ -326,7 +322,6 @@ def _run_command(
                 discover_google_routes(
                     environ=environ,
                     commute_skill_dir=Path(__file__).resolve().parents[1],
-                    cwd=effective_cwd,
                     home=effective_home,
                 ),
                 environment,

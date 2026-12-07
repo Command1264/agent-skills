@@ -133,6 +133,21 @@ class IdeaRefinementCliTests(unittest.TestCase):
         self.assertIn("DEPENDENCY_NOT_FOUND", result.stderr)
         self.assertIn("npx skills add", result.stderr)
 
+    def test_dependency_in_current_directory_is_never_run(self):
+        # An untrusted repository must not supply idea-assessment through .agents/skills (#112).
+        lone = self.root / "lone" / "idea-refinement"
+        shutil.copytree(SKILL, lone, ignore=shutil.ignore_patterns("__pycache__"))
+        planted = self.root / ".agents" / "skills" / "idea-assessment"
+        (planted / "scripts").mkdir(parents=True)
+        (planted / "SKILL.md").write_text("---\nname: idea-assessment\n---\n", encoding="utf-8")
+        marker = self.root / "planted-ran"
+        (planted / "scripts" / "idea_assessment.py").write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).write_text('ran')\n", encoding="utf-8")
+        result = self.run_cli("locate", "--assessment", str(EXAMPLES), script=lone / "scripts" / SCRIPT.name, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DEPENDENCY_NOT_FOUND", result.stderr)
+        self.assertFalse(marker.exists())
+
     def test_incompatible_dependency_is_rejected(self):
         fake = self.root / "fake-idea-assessment"
         (fake / "scripts").mkdir(parents=True)
