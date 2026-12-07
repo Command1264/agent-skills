@@ -19,5 +19,6 @@
   ],
   "utc_offset": "+08:00",
   "outbound_departure_time": "08:00",
-  "return_departure_time": "18:00"
+  "return_departure_time": "18:00",
+  "locale": "zh-TW"
 }
