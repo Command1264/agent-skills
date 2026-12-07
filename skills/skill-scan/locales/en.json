@@ -12,5 +12,6 @@
   "help.report": "SkillSpector JSON report",
   "help.root": "local directory that was scanned",
   "locale.catalog_invalid": "The message catalog for {locale} is invalid; using {default}",
+  "locale.default_changing": "The default language will change to English in a major version released on or after {date}. To keep Traditional Chinese, use --locale zh-TW or the environment variable COMMAND1264_SKILLS_LOCALE=zh-TW.",
   "locale.unsupported": "Unsupported locale {requested}; using {default}. Available: {available}"
 }

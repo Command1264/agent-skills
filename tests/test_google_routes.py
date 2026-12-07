@@ -143,9 +143,11 @@ class ContractTests(unittest.TestCase):
         )
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(stderr.getvalue(), "")
+        # Only the default-locale notice (#108); no other diagnostics.
+        self.assertEqual(len(stderr.getvalue().splitlines()), 1, stderr.getvalue())
+        self.assertIn("2027-02-02", stderr.getvalue())
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result["skill_version"], "2.4.0")
+        self.assertEqual(result["skill_version"], "2.5.0")
         self.assertEqual(result["cli_contract_version"], "2.0.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["travel_modes"], ["DRIVE", "TWO_WHEELER"])
@@ -155,7 +157,7 @@ class ContractTests(unittest.TestCase):
     def test_capabilities_advertise_fixed_order_itinerary_contract(self) -> None:
         result = google_routes.capabilities()
 
-        self.assertEqual(result["skill_version"], "2.4.0")
+        self.assertEqual(result["skill_version"], "2.5.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["output_profiles"], ["summary", "itinerary_summary"])
         self.assertEqual(
@@ -1017,14 +1019,14 @@ class ErrorAndCliTests(unittest.TestCase):
 
     def test_query_v1_warns_that_it_is_deprecated_and_still_runs(self) -> None:
         stderr = self._query_stderr(batch())
-        self.assertIn("2027-02-02", stderr)
+        self.assertIn("query v1", stderr)
         self.assertIn("query v2", stderr)
         self.assertEqual(google_routes.QUERY_V1_REMOVAL_NOT_BEFORE, "2027-02-02")
 
     def test_query_v2_has_no_deprecation_warning(self) -> None:
         stderr = self._query_stderr(itinerary_batch(), succeeds=False)
         self.assertIn("路線批次完成", stderr)
-        self.assertNotIn("2027-02-02", stderr)
+        self.assertNotIn("query v1", stderr)
 
     def test_credential_management_commands_are_non_billable_and_redacted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -202,7 +202,7 @@ class LocaleSelectionTests(unittest.TestCase):
         cli.run(["plan", "--config", str(cli.config_path)], stdin_text=request)
 
         self.assertEqual(cli.dependency_environ[0].get(VARIABLE), "en")
-        self.assertNotIn(VARIABLE, cli.dependency_environ[-1])
+        self.assertEqual(cli.dependency_environ[-1].get(VARIABLE), "zh-TW")
 
     def test_config_locale_does_not_change_plan_id(self) -> None:
         request = json.loads((EXAMPLES / "plan-request-v2.json").read_text(encoding="utf-8"))

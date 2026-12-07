@@ -141,7 +141,7 @@ class IdeaAssessmentCliTests(unittest.TestCase):
             capture_output=True, env=env, cwd=self.root, timeout=30,
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("找不到", json.loads(result.stderr.decode("utf-8"))["error"]["message"])
+        self.assertIn("找不到", json.loads(result.stderr.decode("utf-8").strip().splitlines()[-1])["error"]["message"])
 
     def test_render_accepts_utf8_bom(self):
         source, data = self.write_assessment()

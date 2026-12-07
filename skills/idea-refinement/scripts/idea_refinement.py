@@ -25,7 +25,7 @@ if _SCRIPT_DIR not in sys.path:
 import skill_i18n  # noqa: E402
 
 SCHEMA_VERSION = 1
-SKILL_VERSION = "1.1.0"
+SKILL_VERSION = "1.2.0"
 CLI_CONTRACT_VERSION = "1.0.0"
 APP_DIR = Path("command1264-skills") / "idea-refinement"
 CONFIG_ENV = "IDEA_REFINEMENT_CONFIG"
@@ -33,6 +33,8 @@ DEPENDENCY_ENV = "IDEA_ASSESSMENT_SKILL_DIR"
 DEPENDENCY = "idea-assessment"
 INSTALL_COMMAND = "npx skills add Command1264/agent-skills"
 DEFAULT_LOCALE = "zh-TW"
+# Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
+DEFAULT_LOCALE_CHANGE_NOT_BEFORE = "2027-02-02"
 MESSAGES = skill_i18n.Messages(Path(__file__).resolve().parent.parent / "locales", DEFAULT_LOCALE)
 _t = MESSAGES.text
 # Values are message keys; the label is looked up when the report is written.
@@ -157,9 +159,9 @@ def discover_dependency() -> Path:
 def run_dependency(skill_dir: Path, *args: str) -> dict[str, Any]:
     script = skill_dir / "scripts" / "idea_assessment.py"
     environment = dict(os.environ)
-    if MESSAGES.locale != DEFAULT_LOCALE:
-        # idea-assessment writes the variant report's fixed text in the same language.
-        environment[skill_i18n.LOCALE_ENVIRONMENT_VARIABLE] = MESSAGES.locale
+    # idea-assessment writes the variant report's fixed text in the same language and
+    # does not repeat the default-locale notice.
+    environment[skill_i18n.LOCALE_ENVIRONMENT_VARIABLE] = MESSAGES.locale
     try:
         result = subprocess.run(
             [sys.executable, "-I", str(script), *args],
@@ -938,6 +940,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     requested = skill_i18n.requested_locale(locale_option, os.environ) or config_locale()
     MESSAGES.select(requested, lambda message: print(message, file=sys.stderr))
+    if not requested:
+        print(_t("locale.default_changing", date=DEFAULT_LOCALE_CHANGE_NOT_BEFORE), file=sys.stderr)
     try:
         if locale_error is not None:
             raise CliError("USAGE_ERROR", _t("error.locale_missing_value"))
