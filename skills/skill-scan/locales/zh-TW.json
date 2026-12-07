@@ -1,0 +1,16 @@
+{
+  "error.context_negative": "--context 不能是負數。",
+  "error.locale_missing_value": "--locale 需要語言代碼，例如 --locale en",
+  "error.missing_issues": "{path} 缺少 issues 清單，不像 SkillSpector 的 JSON 報告。",
+  "error.not_json": "{path} 不是有效的 JSON（{reason}，第 {line} 行）。請確認用 --format json 執行，且 stdout 沒有混入其他文字。",
+  "error.read_report": "無法讀取報告 {path}: {reason}",
+  "error.root_not_dir": "--root {root} 不是資料夾；請傳入實際被掃描的本機目錄。",
+  "help.context": "每個發現前後附上的原始碼行數（預設 2）",
+  "help.description": "把 SkillSpector 的 JSON 報告濃縮成分類用的摘要。",
+  "help.locale": "訊息的語言，例如 en 或 zh-TW",
+  "help.min_severity": "低於此嚴重度的發現不列出（計數仍包含）",
+  "help.report": "SkillSpector 的 JSON 報告",
+  "help.root": "實際被掃描的本機目錄",
+  "locale.catalog_invalid": "{locale} 的訊息檔無效，改用 {default}",
+  "locale.unsupported": "不支援語言 {requested}，改用 {default}。可用語言：{available}"
+}
