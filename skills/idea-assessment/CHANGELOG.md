@@ -2,6 +2,23 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.2.0] - 2026-12-07
+
+### Added
+
+- 報告語言：`--locale <tag>`、環境變數 `COMMAND1264_SKILLS_LOCALE` 或設定檔的選填欄位 `locale`
+  選擇錯誤訊息、`--help` 與報告固定文字的語言，支援 `zh-TW`（預設）與 `en`；`<html lang>` 跟著
+  語言輸出。SKILL.md 規定用其他語言寫 `assessment.json` 時加上對應的 `--locale`（#94）。
+- `capabilities` 新增 `locales` 與 `default_locale`。
+- 訊息檔 `locales/zh-TW.json`、`locales/en.json`，以及與 google-routes 相同的 `scripts/skill_i18n.py`。
+  安裝時需要 `locales/` 與整個 `scripts/` 資料夾。
+
+### Changed
+
+- 預設語言下的報告內容與 JSON 輸出不變；`report.html` 樣式表的全形＋／－改用 CSS escape 寫法，
+  顯示相同。
+- 設定檔的 `locale` 不是非空字串時回 `INVALID_CONFIG`。
+
 ## [1.1.0] - 2026-11-29
 
 ### Added
