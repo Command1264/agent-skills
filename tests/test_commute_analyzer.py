@@ -238,7 +238,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.3.0",
+                "skill_version": "2.3.1",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -2549,7 +2549,7 @@ class ConfigCliTests(unittest.TestCase):
                     {
                         "code": "legacy_windows_appdata_path",
                         "message": (
-                            "目前使用舊 Windows AppData config；3.0 起不再讀取舊位置。"
+                            "目前使用舊 Windows AppData config；最早 2027-02-02 起的 major 版本不再讀取舊位置。"
                             "請告訴使用者，經同意後執行 config migrate 複製到新位置"
                         ),
                     }
@@ -2746,6 +2746,7 @@ class ConfigCliTests(unittest.TestCase):
             [warning["code"] for warning in config["warnings"]],
             ["legacy_windows_appdata_path"],
         )
+        self.assertIn("2027-02-02", config["warnings"][0]["message"])
         self.assertIn("legacy_windows_appdata_path", stderr.getvalue())
 
 

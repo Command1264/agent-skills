@@ -57,7 +57,9 @@ if _PYTHON_PROBLEM is not None:
 import google_routes_credentials  # noqa: E402  (needs tomllib from Python 3.11)
 
 
-SKILL_VERSION = "2.3.0"
+SKILL_VERSION = "2.4.0"
+# Earliest date query v1 may be removed: 8 weeks after the first release that warns (docs/agents/release.md).
+QUERY_V1_REMOVAL_NOT_BEFORE = "2027-02-02"
 UNCONFIRMED_REQUEST_LIMIT = 20
 _ABSENT = object()
 CLI_CONTRACT_VERSION = "2.0.0"
@@ -978,6 +980,8 @@ def _run_command(
         return _write_input_error(input_error, stdout, stderr)
     try:
         validated = validate_batch(payload)
+        if payload["schema_version"] == "1":
+            print(_t("cli.query_v1_deprecated", date=QUERY_V1_REMOVAL_NOT_BEFORE), file=stderr)
         stored = google_routes_credentials.load_credentials(
             path=resolved_credential_path,
             environ=environ,
