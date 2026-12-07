@@ -36,5 +36,5 @@
 
 1. module 拆分已由 #58 完成（`scripts/` 下的 `commute_*` 模組）。
 2. #88 已完成：以 google-routes 為第一批，確立 catalog 格式與 locale contract。
-3. 其他 Skill 各開一個 Issue 沿用同一做法：commute-analyzer（#91）、idea-assessment（#94）
-   已完成；idea-refinement（#97）；new-project-worktree、skill-scan 尚未開 Issue。
+3. 其他 Skill 各開一個 Issue 沿用同一做法：commute-analyzer（#91）、idea-assessment（#94）、
+   idea-refinement（#97）、skill-scan（#99）已完成；new-project-worktree（#100）進行中。

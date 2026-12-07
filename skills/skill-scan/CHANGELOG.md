@@ -2,6 +2,15 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.1.0] - 2026-12-07
+
+### Added
+
+- `digest_report.py` 的錯誤訊息與 `--help` 支援 `zh-TW`（預設）與 `en`，訊息檔在 `locales/`。
+  以 `--locale`、環境變數 `COMMAND1264_SKILLS_LOCALE` 依序選擇；不支援的語言印出警告後改用預設語言。
+  digest JSON 與錯誤格式（stderr 一行 `digest_report: ...`、exit `2`）不變（#99）。
+- 腳本以 `python -I` 執行時也能載入同資料夾的 `skill_i18n.py`。
+
 ## [1.0.0] - 2026-12-03
 
 ### Added

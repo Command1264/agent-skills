@@ -40,6 +40,8 @@ SkillSpector 的靜態分數不能直接當結論：防禦性寫法（「**拒�
    ```
    輸出 `skill-scan-digest/v1` JSON：風險分數、檢查完整度、各嚴重度數量，以及依規則與檔案分組、
    附行號原文的發現。發現很多時可加 `--min-severity MEDIUM`，數量統計仍包含全部。
+   錯誤訊息與 `--help` 預設為繁體中文；使用者用英文溝通時加 `--locale en`（或設定環境變數
+   `COMMAND1264_SKILLS_LOCALE=en`）。digest 的 JSON 內容不隨語言改變。
    完成條件：取得 digest；`completeness.is_complete` 為 false 時記下未完整檢查的檔案與原因。
 
 5. **逐條核對**：對每個 CRITICAL／HIGH 發現讀 `context`，必要時打開原檔看更多上下文，判定為：
