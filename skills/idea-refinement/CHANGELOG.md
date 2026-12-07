@@ -2,6 +2,16 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.2.0] - 2026-12-07
+
+### Added
+
+- 沒有指定語言時，stderr 印一行通知：預設語言最早 2027-02-02 起的 major 版本改為英文，並說明如何保留繁體中文（`--locale zh-TW`、環境變數或設定檔的 `locale`）。明確指定任何語言（包括 `zh-TW`）時不印。輸出與 exit code 不變（#108）。
+
+### Changed
+
+- 呼叫 idea-assessment 時一律傳入已決定的語言，idea-assessment 不會重複通知。
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

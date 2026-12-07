@@ -63,7 +63,9 @@ from commute_storage import (
 )
 
 
-SKILL_VERSION = "2.3.1"
+SKILL_VERSION = "2.4.0"
+# Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
+DEFAULT_LOCALE_CHANGE_NOT_BEFORE = "2027-02-02"
 CLI_CONTRACT_VERSION = "2.0.0"
 BILLED_FAILURE_EXIT_CODE = 5
 
@@ -131,9 +133,10 @@ def run_cli(
         arguments, environ=environ, home=home, platform_name=platform_name
     )
     selected = MESSAGES.select(requested, lambda message: print(message, file=stderr))
-    if selected != DEFAULT_LOCALE:
-        # google-routes shows its own messages in the same language.
-        environ = {**environ, skill_i18n.LOCALE_ENVIRONMENT_VARIABLE: selected}
+    if not requested:
+        print(_t("locale.default_changing", date=DEFAULT_LOCALE_CHANGE_NOT_BEFORE), file=stderr)
+    # google-routes shows its own messages in the same language and does not repeat the notice.
+    environ = {**environ, skill_i18n.LOCALE_ENVIRONMENT_VARIABLE: selected}
     try:
         if locale_error is not None:
             return _write_usage_error(stdout, stderr, _t("cli.locale_missing_value"))

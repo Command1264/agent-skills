@@ -60,7 +60,7 @@ function Select-MessageLocale([string]$Requested) {
     $tag = ConvertTo-LocaleTag $Requested
     $candidates = @($available | Where-Object { $_ -ceq $tag -or $_ -ceq $tag.Split('-')[0] } | Sort-Object { $_ -cne $tag })
     if (!$candidates.Count) {
-        Write-Warning (Get-Text 'locale.unsupported' @{ requested = $Requested; default = $defaultLocale; available = $available -join ', ' })
+        [Console]::Error.WriteLine((Get-Text 'locale.unsupported' @{ requested = $Requested; default = $defaultLocale; available = $available -join ', ' }))
         return $defaultLocale
     }
     $match = $candidates[0]
@@ -68,13 +68,17 @@ function Select-MessageLocale([string]$Requested) {
         $null = Read-MessageCatalog $match
     } catch {
         if ($match -ceq $defaultLocale) { throw }
-        Write-Warning (Get-Text 'locale.catalog_invalid' @{ locale = $match; default = $defaultLocale })
+        [Console]::Error.WriteLine((Get-Text 'locale.catalog_invalid' @{ locale = $match; default = $defaultLocale }))
         return $defaultLocale
     }
     $match
 }
 
-$messageLocale = Select-MessageLocale $(if ($Locale) { $Locale } else { [Environment]::GetEnvironmentVariable('COMMAND1264_SKILLS_LOCALE') })
+# Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
+$defaultLocaleChangeNotBefore = '2027-02-02'
+$requestedLocale = if ($Locale) { $Locale } else { [Environment]::GetEnvironmentVariable('COMMAND1264_SKILLS_LOCALE') }
+$messageLocale = Select-MessageLocale $requestedLocale
+if (!$requestedLocale) { [Console]::Error.WriteLine((Get-Text 'locale.default_changing' @{ date = $defaultLocaleChangeNotBefore })) }
 
 $git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
 if ((Get-Location).Provider.Name -ne 'FileSystem') { throw (Get-Text 'error.not_filesystem') }

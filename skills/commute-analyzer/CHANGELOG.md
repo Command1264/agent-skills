@@ -2,6 +2,16 @@
 
 所有值得注意的變更都記錄在此。版本遵循 Semantic Versioning。
 
+## [2.4.0] - 2026-12-07
+
+### Added
+
+- 沒有指定語言時，stderr 印一行通知：預設語言最早 2027-02-02 起的 major 版本改為英文，並說明如何保留繁體中文（`--locale zh-TW`、環境變數或 config 的 `locale`）。明確指定任何語言（包括 `zh-TW`）時不印。輸出與 exit code 不變（#108）。
+
+### Changed
+
+- 呼叫 google-routes 時一律傳入已決定的語言，google-routes 不會重複通知。
+
 ## [2.3.1] - 2026-12-07
 
 ### Changed

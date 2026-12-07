@@ -28,6 +28,8 @@ RANK = {name: index for index, name in enumerate(SEVERITIES)}
 MAX_CONTEXT_LOCATIONS = 5
 MAX_LINE_CHARS = 300
 DEFAULT_LOCALE = "zh-TW"
+# Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
+DEFAULT_LOCALE_CHANGE_NOT_BEFORE = "2027-02-02"
 MESSAGES = skill_i18n.Messages(Path(__file__).resolve().parent.parent / "locales", DEFAULT_LOCALE)
 _t = MESSAGES.text
 
@@ -207,10 +209,10 @@ def main(argv: list[str] | None = None) -> int:
     arguments, locale_option, locale_error = skill_i18n.split_locale_option(
         sys.argv[1:] if argv is None else argv
     )
-    MESSAGES.select(
-        skill_i18n.requested_locale(locale_option, os.environ),
-        lambda message: print(message, file=sys.stderr),
-    )
+    requested = skill_i18n.requested_locale(locale_option, os.environ)
+    MESSAGES.select(requested, lambda message: print(message, file=sys.stderr))
+    if not requested:
+        print(_t("locale.default_changing", date=DEFAULT_LOCALE_CHANGE_NOT_BEFORE), file=sys.stderr)
     try:
         if locale_error is not None:
             raise DigestError(_t("error.locale_missing_value"))

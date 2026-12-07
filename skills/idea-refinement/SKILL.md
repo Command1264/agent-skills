@@ -72,6 +72,7 @@ description: 以 idea-assessment 評估過的想法為原點，延伸出 3–5 �
    報告的固定文字（章節標題、表頭、判決與信心標籤、`warnings`）預設為繁體中文。用其他語言寫 `refinement.json`
    時，加上對應的 `--locale`（例如英文內容用 `--locale en`）；推薦版本的完整報告也會用同一種語言。設定檔的
    `locale` 與環境變數 `COMMAND1264_SKILLS_LOCALE` 也能指定，見 [報告語言](references/storage.md#報告語言)。
+   沒有指定語言時，stderr 會多一行通知：預設語言最早 2027-02-02 起的 major 版本改為英文。看到通知時，依使用者溝通的語言建議用 `--locale`、環境變數或設定檔的 `locale` 固定語言；不必每次都轉述通知。
    完成條件：`render` 成功，`warnings` 已處理。
 
 ## 回報

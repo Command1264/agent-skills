@@ -80,6 +80,7 @@ pipe 前先設定 `$OutputEncoding`。跨平台 shell 可使用等價的 stdin p
 訊息預設為繁體中文。使用者用英文溝通時加上 `--locale en`（或設定環境變數
 `COMMAND1264_SKILLS_LOCALE=en`）；只改變 `message` 與 stderr 的文字，`code`、`path`、JSON 欄位與
 exit code 不變，所以判斷結果時一律看 `code`，不要比對訊息文字。
+沒有指定語言時，stderr 會多一行通知：預設語言最早 2027-02-02 起的 major 版本改為英文。看到通知時，依使用者溝通的語言建議用 `--locale` 或環境變數固定語言；不必每次都轉述通知。
 
 ## Google Cloud 前置
 

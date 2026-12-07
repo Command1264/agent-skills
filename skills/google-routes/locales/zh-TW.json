@@ -54,6 +54,7 @@
   "list.or": " 或 ",
   "list.separator": "、",
   "locale.catalog_invalid": "{locale} 的訊息檔無效，改用 {default}",
+  "locale.default_changing": "預設語言最早 {date} 起的 major 版本改為英文。要保留繁體中文，請用 --locale zh-TW 或環境變數 COMMAND1264_SKILLS_LOCALE=zh-TW。",
   "locale.unsupported": "不支援語言 {requested}，改用 {default}。可用語言：{available}",
   "provider.http_error": "Google Routes API 回傳 HTTP {status}",
   "provider.invalid_response": "Google Routes API 回應缺少必要欄位或格式錯誤",

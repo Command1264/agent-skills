@@ -16,5 +16,6 @@
   "error.worktree_registered": "Git 已登記該工作樹：{path}",
   "error.worktrees_case": "worktrees 目錄名稱有大小寫衝突：{path}",
   "locale.catalog_invalid": "{locale} 的訊息檔無效，改用 {default}",
+  "locale.default_changing": "預設語言最早 {date} 起的 major 版本改為英文。要保留繁體中文，請用 -Locale zh-TW 或環境變數 COMMAND1264_SKILLS_LOCALE=zh-TW。",
   "locale.unsupported": "不支援語言 {requested}，改用 {default}。可用語言：{available}"
 }

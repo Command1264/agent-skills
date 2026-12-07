@@ -108,6 +108,7 @@ Get-Content -Raw -Encoding UTF8 "$work\plan.json" | python scripts/commute_analy
 
 訊息與 Markdown 報告預設為繁體中文。使用者用英文溝通時，每個命令加上 `--locale en`，或設定環境變數
 `COMMAND1264_SKILLS_LOCALE=en`；使用者希望固定語言時，可請使用者在 config v2 加上 `"locale": "en"`。
+沒有指定語言時，stderr 會多一行通知：預設語言最早 2027-02-02 起的 major 版本改為英文。看到通知時，依使用者溝通的語言建議用 `--locale`、環境變數或設定檔的 `locale` 固定語言；不必每次都轉述通知。
 commute-analyzer 會把選好的語言傳給 google-routes。語言只改變 `message`、stderr 與報告文字，`code`、
 `path`、JSON 欄位、`plan_id` 與 exit code 不變，所以判斷結果時一律看 `code`。
 

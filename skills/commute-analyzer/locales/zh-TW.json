@@ -86,6 +86,7 @@
   "list.problems": "；",
   "list.separator": "、",
   "locale.catalog_invalid": "{locale} 的訊息檔無效，改用 {default}",
+  "locale.default_changing": "預設語言最早 {date} 起的 major 版本改為英文。要保留繁體中文，請用 --locale zh-TW、環境變數 COMMAND1264_SKILLS_LOCALE=zh-TW，或在設定檔加上 \"locale\": \"zh-TW\"。",
   "locale.unsupported": "不支援語言 {requested}，改用 {default}。可用語言：{available}",
   "plan.adapter_mismatch": "input_compatibility 與 adapter 不一致",
   "plan.changed": "plan 內容已改變；請重新執行 plan，並使用新的 plan_id",
