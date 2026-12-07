@@ -98,6 +98,22 @@ class LocaleCliTests(unittest.TestCase):
         self.assertIn("en, zh-TW", result.stdout + result.stderr)
         self.assertIn("Git 環境變數", result.stderr)
 
+    def test_default_locale_notice_goes_to_stderr_only(self):
+        script = ("$ErrorActionPreference = 'Stop'; "
+                  "& $env:WT_TEST_SCRIPT -Type feat -Name sample-task -Locale $env:WT_TEST_LOCALE | ConvertTo-Json -Compress")
+        for locale, expected in (("", 1), ("zh-TW", 0)):
+            with self.subTest(locale=locale):
+                result = subprocess.run(
+                    [PWSH, "-NoProfile", "-NonInteractive", "-Command", script],
+                    cwd=self.repo, capture_output=True, encoding=PWSH_ENCODING, timeout=30,
+                    env={**self.env, "WT_TEST_SCRIPT": str(SCRIPT), "WT_TEST_LOCALE": locale},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["Status"], "Preview")
+                self.assertEqual(result.stderr.count("2027-02-02"), expected, result.stderr)
+        result = self.git_dir_error(COMMAND1264_SKILLS_LOCALE="zh-TW")
+        self.assertNotIn("2027-02-02", result.stdout + result.stderr)
+
     def test_preview_object_does_not_depend_on_locale(self):
         outputs = []
         for locale in ("zh-TW", "en"):

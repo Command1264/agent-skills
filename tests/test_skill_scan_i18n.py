@@ -70,7 +70,7 @@ class LocaleCliTests(unittest.TestCase):
     def test_default_errors_are_traditional_chinese(self):
         result = self.bad_report()
         self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("digest_report: "))
+        self.assertTrue(result.stderr.splitlines()[-1].startswith("digest_report: "))
         self.assertIsNotNone(CJK.search(result.stderr))
 
     def test_english_errors_have_no_cjk(self):
@@ -98,7 +98,7 @@ class LocaleCliTests(unittest.TestCase):
     def test_locale_without_value_is_a_usage_error(self):
         result = self.bad_report("--locale")
         self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("digest_report: "), result.stderr)
+        self.assertTrue(result.stderr.splitlines()[-1].startswith("digest_report: "), result.stderr)
 
     def test_help_is_translated(self):
         english = self.run_cli("--locale", "en", "--help")

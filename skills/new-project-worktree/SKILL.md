@@ -16,6 +16,6 @@ pwsh -NoProfile -File <skill>/scripts/New-ProjectWorktree.ps1 -Type feat -Name e
 3. 使用者要求實際建立時，用相同參數加上 `-Apply`。成功後回報完整工作樹路徑、分支和起始 commit。當次命令會從它核對的確切 commit 建立。使用者指定固定基線時，套用前核對該分支仍指向預期 commit。
 4. 若 Git 無法辨識專案、目的地不符或已有分支／工作樹，回報衝突。若建立中途失敗，檢查實際工作樹和分支登記，再決定下一步。
 
-錯誤訊息預設為繁體中文。使用者用英文溝通時加上 `-Locale en`（或設定環境變數 `COMMAND1264_SKILLS_LOCALE=en`）；輸出物件的欄位與值不隨語言改變。PowerShell 本身產生的參數驗證錯誤由 PowerShell 決定語言。
+錯誤訊息預設為繁體中文。使用者用英文溝通時加上 `-Locale en`（或設定環境變數 `COMMAND1264_SKILLS_LOCALE=en`）；輸出物件的欄位與值不隨語言改變。PowerShell 本身產生的參數驗證錯誤由 PowerShell 決定語言。沒有指定語言時，stderr 會多一行通知：預設語言最早 2027-02-02 起的 major 版本改為英文；依使用者溝通的語言建議用 `-Locale` 或環境變數固定語言。
 
 手動操作可在 Codex 明確指定 `$new-project-worktree`，或在終端機直接執行同一支腳本。模型選用 Skill 不會授予額外的寫入權限。

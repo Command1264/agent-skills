@@ -233,12 +233,14 @@ class CapabilitiesTests(unittest.TestCase):
         )
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(stderr.getvalue(), "")
+        # Only the default-locale notice (#108); no other diagnostics.
+        self.assertEqual(len(stderr.getvalue().splitlines()), 1, stderr.getvalue())
+        self.assertIn("2027-02-02", stderr.getvalue())
         self.assertEqual(
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.3.1",
+                "skill_version": "2.4.0",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -2464,7 +2466,9 @@ class ConfigCliTests(unittest.TestCase):
             )
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(stderr.getvalue(), "")
+        # Only the default-locale notice (#108); no other diagnostics.
+        self.assertEqual(len(stderr.getvalue().splitlines()), 1, stderr.getvalue())
+        self.assertIn("2027-02-02", stderr.getvalue())
         self.assertEqual(
             json.loads(stdout.getvalue()),
             {

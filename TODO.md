@@ -5,7 +5,7 @@
 
 ## 使用者訊息與報告國際化
 
-**狀態**：第一批（google-routes）已規劃，見 #88  
+**狀態**：6 個 Skill 都已支援 `zh-TW` 與 `en`（#88、#91、#94、#97、#99、#100）；預設改英文進行中，見 #108  
 **目標**：面向全球使用者時預設輸出英文，同時讓繁體中文等語言可以用可驗證、可維護的翻譯資源載入。
 
 ### 方向
@@ -17,7 +17,7 @@
   缺少翻譯、未知 locale 與 fallback 的 fail-safe 行為在 #88 實作時確認。
 - language catalog 使用 UTF-8 JSON（2026-12-07 決定，見 #88），每種語言一個檔案，placeholder 用 `{name}`。
 - 每個 Skill 自帶載入程式與 catalog，不跨 Skill 共用程式碼；repository 測試檢查各份載入程式一致。
-- 2.x 維持繁體中文預設；預設改為英文與 #84 一起放到 3.0。
+- 2.x 維持繁體中文預設；預設改為英文與 #84 一起放到下一個 major。依 8 週規則，先發通知（#108 第一階段），最早 2027-02-02 才改。
 - language catalog 只能保存訊息模板，不保存私人地址、API key、provider response 或 runtime config。
 - 先建立 message key inventory 與 placeholder contract，再替換硬編碼訊息，避免以自由文字作為程式控制流。
 - 更新目前「繁體中文為權威使用者文件」的文件政策時，分開定義 repository 文件語言與 runtime
@@ -38,3 +38,4 @@
 2. #88 已完成：以 google-routes 為第一批，確立 catalog 格式與 locale contract。
 3. 其他 Skill 各開一個 Issue 沿用同一做法：commute-analyzer（#91）、idea-assessment（#94）、
    idea-refinement（#97）、skill-scan（#99）、new-project-worktree（#100）已完成。
+4. #108：先發預設語言改變的通知，再隨下一個 major 改成英文。

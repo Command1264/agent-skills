@@ -57,7 +57,9 @@ if _PYTHON_PROBLEM is not None:
 import google_routes_credentials  # noqa: E402  (needs tomllib from Python 3.11)
 
 
-SKILL_VERSION = "2.4.0"
+SKILL_VERSION = "2.5.0"
+# Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
+DEFAULT_LOCALE_CHANGE_NOT_BEFORE = "2027-02-02"
 # Earliest date query v1 may be removed: 8 weeks after the first release that warns (docs/agents/release.md).
 QUERY_V1_REMOVAL_NOT_BEFORE = "2027-02-02"
 UNCONFIRMED_REQUEST_LIMIT = 20
@@ -879,10 +881,10 @@ def run(
     arguments, locale_option, locale_error = skill_i18n.split_locale_option(
         sys.argv[1:] if argv is None else argv
     )
-    MESSAGES.select(
-        skill_i18n.requested_locale(locale_option, environ),
-        lambda message: print(message, file=stderr),
-    )
+    requested = skill_i18n.requested_locale(locale_option, environ)
+    MESSAGES.select(requested, lambda message: print(message, file=stderr))
+    if not requested:
+        print(_t("locale.default_changing", date=DEFAULT_LOCALE_CHANGE_NOT_BEFORE), file=stderr)
     try:
         if locale_error is not None:
             message = _t("cli.locale_missing_value")
