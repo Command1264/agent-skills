@@ -20,7 +20,12 @@ from commute_dependency import (
 )
 
 
+# Google computes the route totals and each leg separately; they are not promised
+# to match. Allow rounding (1 per leg) plus 0.5% of the route total. On 2026-12-10
+# real TWO_WHEELER routes differed by up to 2 m or 2 s (about 0.05%), while a
+# missing or foreign leg moves the sum far more.
 LEG_TOTAL_TOLERANCE_PER_LEG = 1.0
+LEG_TOTAL_TOLERANCE_RATIO = 0.005
 
 
 def _route_query_from_plan(plan: Mapping[str, object]) -> dict[str, object]:
@@ -155,8 +160,13 @@ def analyze_route_results(
             try:
                 normalized.update(_normalize_route_sample(provider, sample, result_path))
             except InputError as error:
+                details = dict(error.details)
+                prefix = f"{result_path}."
+                if "field" not in details and error.path.startswith(prefix):
+                    details["field"] = error.path[len(prefix):]
                 normalized.update(
-                    status="error", error={"code": error.code, "retryable": False}
+                    status="error",
+                    error={"code": error.code, "retryable": False, **details},
                 )
         else:
             provider_error = provider.get("error")
@@ -337,22 +347,29 @@ def _normalize_route_sample(
         sum(float(leg["duration_seconds"]) for leg in legs),
         sum(float(leg["static_duration_seconds"]) for leg in legs),
     )
-    # Google does not promise that route totals equal the leg sums. Each leg and the
-    # total are rounded separately, so the worst gap is 0.5 per leg plus 0.5.
-    tolerance = LEG_TOTAL_TOLERANCE_PER_LEG * len(legs)
-    if any(
-        abs(actual - expected) > tolerance
-        for actual, expected in zip(
-            totals,
-            (float(distance), float(duration), float(static_duration)),
-            strict=True,
-        )
+    for field, legs_sum, route_total in zip(
+        ("distance_meters", "duration_seconds", "static_duration_seconds"),
+        totals,
+        (distance, duration, static_duration),
+        strict=True,
     ):
-        raise InputError(
-            "DEPENDENCY_LEG_MISMATCH",
-            _t("result.totals_mismatch"),
-            f"{result_path}.legs",
+        tolerance = (
+            LEG_TOTAL_TOLERANCE_PER_LEG * len(legs)
+            + LEG_TOTAL_TOLERANCE_RATIO * float(route_total)
         )
+        if abs(legs_sum - float(route_total)) > tolerance:
+            raise InputError(
+                "DEPENDENCY_LEG_MISMATCH",
+                _t("result.totals_mismatch"),
+                f"{result_path}.{field}",
+                {
+                    "check": "totals",
+                    "field": field,
+                    "route_total": route_total,
+                    "legs_sum": _clean_number(legs_sum),
+                    "tolerance": _clean_number(round(tolerance, 3)),
+                },
+            )
     return {
         "distance_meters": distance,
         "duration_seconds": duration,
@@ -395,17 +412,26 @@ def _validate_provider_points(
             "DEPENDENCY_LEG_MISMATCH",
             _t("result.points_count_mismatch"),
             f"{result_path}.points",
+            _count_details("points_count", "points", value, len(expected_labels)),
         )
-    labels = []
     for index, point_value in enumerate(value):
         point = _require_object(point_value, f"{result_path}.points[{index}]")
-        labels.append(point.get("label"))
-    if labels != expected_labels:
-        raise InputError(
-            "DEPENDENCY_LEG_MISMATCH",
-            _t("result.point_labels_mismatch"),
-            f"{result_path}.points",
-        )
+        if point.get("label") != expected_labels[index]:
+            raise InputError(
+                "DEPENDENCY_LEG_MISMATCH",
+                _t("result.point_labels_mismatch"),
+                f"{result_path}.points[{index}].label",
+                {"check": "point_labels", "field": f"points[{index}].label"},
+            )
+
+
+def _count_details(
+    check: str, field: str, value: object, expected: int
+) -> dict[str, object]:
+    details: dict[str, object] = {"check": check, "field": field, "expected": expected}
+    if isinstance(value, list):
+        details["actual"] = len(value)
+    return details
 
 
 def _normalize_provider_legs(
@@ -416,20 +442,23 @@ def _normalize_provider_legs(
             "DEPENDENCY_LEG_MISMATCH",
             _t("result.legs_count_mismatch"),
             f"{result_path}.legs",
+            _count_details("legs_count", "legs", value, len(expected_labels) - 1),
         )
     legs: list[dict[str, object]] = []
     for index, leg_value in enumerate(value):
         path = f"{result_path}.legs[{index}]"
         leg = _require_object(leg_value, path)
-        if (
-            leg.get("from_label") != expected_labels[index]
-            or leg.get("to_label") != expected_labels[index + 1]
+        for key, expected in (
+            ("from_label", expected_labels[index]),
+            ("to_label", expected_labels[index + 1]),
         ):
-            raise InputError(
-                "DEPENDENCY_LEG_MISMATCH",
-                _t("result.leg_labels_mismatch"),
-                path,
-            )
+            if leg.get(key) != expected:
+                raise InputError(
+                    "DEPENDENCY_LEG_MISMATCH",
+                    _t("result.leg_labels_mismatch"),
+                    f"{path}.{key}",
+                    {"check": "leg_labels", "field": f"legs[{index}].{key}"},
+                )
         legs.append(
             {
                 "from_label": expected_labels[index],

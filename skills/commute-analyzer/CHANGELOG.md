@@ -2,6 +2,20 @@
 
 所有值得注意的變更都記錄在此。版本遵循 Semantic Versioning。
 
+## [2.4.2] - 2026-12-10
+
+### Fixed
+
+- 機車路線大量回報 `DEPENDENCY_LEG_MISMATCH`：Google 分別計算路線總計與各段數值，實測單段路線的
+  距離或 static 時間差到 2 公尺或 2 秒，超過原本「段數 × 1」的容許差，同一條路線因此每天都失敗。
+  容許差改為「段數 × 1 + 路線總計 × 0.5%」；少一段或混入別條路線的 leg 仍會被拒絕。
+
+### Changed
+
+- 樣本的 `error` 加上 `check` 與 `field`，可分辨是 Points 數量、Point labels、legs 數量、leg labels
+  或總計哪一項不符、哪個欄位；總計不符時另附 `route_total`、`legs_sum` 與 `tolerance`。不含 label
+  或地址。result schema 版本不變，新欄位都是選填。
+
 ## [2.4.1] - 2026-12-07
 
 ### Security

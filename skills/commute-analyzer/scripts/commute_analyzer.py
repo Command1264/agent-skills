@@ -63,7 +63,7 @@ from commute_storage import (
 )
 
 
-SKILL_VERSION = "2.4.1"
+SKILL_VERSION = "2.4.2"
 # Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
 DEFAULT_LOCALE_CHANGE_NOT_BEFORE = "2027-02-02"
 CLI_CONTRACT_VERSION = "2.0.0"
