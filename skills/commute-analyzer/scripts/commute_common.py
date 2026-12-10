@@ -17,11 +17,19 @@ LOCAL_TIME = re.compile(r"^(\d{2}):(\d{2})$")
 
 
 class InputError(ValueError):
-    def __init__(self, code: str, message: str, path: str = "$") -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        path: str = "$",
+        details: Mapping[str, object] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.path = path
+        # Safe diagnostic fields (check names, relative fields, numbers); never labels.
+        self.details = dict(details or {})
 
 
 def _string_list(value: object) -> list[str]:
