@@ -296,6 +296,38 @@ class JsonSchemaExampleTests(unittest.TestCase):
             )
         )
 
+    def test_result_v2_error_details_accept_checks_and_reject_labels(self) -> None:
+        result = json.loads(
+            (ROOT / "skills/commute-analyzer/examples/result-v2.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        samples = result["journeys"][0]["modes"]["TWO_WHEELER"]["samples"]
+        base = {key: samples[0][key] for key in (
+            "request_id", "date", "direction", "travel_mode", "attempts"
+        )}
+        samples[0] = {
+            **base,
+            "status": "error",
+            "error": {
+                "code": "DEPENDENCY_LEG_MISMATCH",
+                "retryable": False,
+                "check": "totals",
+                "field": "distance_meters",
+                "route_total": 34058,
+                "legs_sum": 34061,
+                "tolerance": 1,
+            },
+        }
+
+        self.assertEqual(
+            self._validate_commute_example("result-v2.schema.json", result), []
+        )
+
+        samples[0]["error"]["field"] = "legs[0].示例住家"
+        errors = self._validate_commute_example("result-v2.schema.json", result)
+        self.assertTrue(any("error.field" in error for error in errors))
+
     def test_plan_v2_example_has_reproducible_content_hash(self) -> None:
         plan = json.loads(
             (ROOT / "skills/commute-analyzer/examples/plan-v2.json").read_text(

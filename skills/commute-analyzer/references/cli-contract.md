@@ -129,9 +129,15 @@ google-routes 2.2.0 以上（capabilities 含 `unconfirmed_request_limit: 20`）
    ledger 的實際 request 與狀態計數為 `null`，因為部分 request 可能已計費。
 5. 驗證 result 的 request IDs、modes 與 attempts 與 plan 一致；整批不相容時不猜測對應。單一樣本的
    Points、legs、labels、數值或 status 不符時，只把該樣本標為 `error`（例如
-   `DEPENDENCY_LEG_MISMATCH`、`UNKNOWN_ROUTE_STATUS`），其他樣本照常分析。路線總距離與總時間和
-   各段加總的差不超過段數 × 1（公尺或秒）時接受：Google 沒有保證兩者完全相等，各段與總計
-   分別四捨五入時，最壞誤差是每段 0.5 再加 0.5。
+   `DEPENDENCY_LEG_MISMATCH`、`UNKNOWN_ROUTE_STATUS`），其他樣本照常分析。路線總距離、總時間與
+   static 總時間和各段加總的差，不超過「段數 × 1 + 路線總計 × 0.5%」（公尺或秒）時接受：Google
+   分別計算路線總計與各段數值，沒有保證兩者相等。2026-12-10 實測單段機車路線差到 2 公尺或 2 秒
+   （約 0.05%），超過單純四捨五入的誤差；少一段或混入別條路線的 leg 則會差得遠超過這個範圍。
+   `DEPENDENCY_LEG_MISMATCH` 的 `error` 另有 `check`（`points_count`、`point_labels`、`legs_count`、
+   `leg_labels` 或 `totals`）與 `field`（相對於該筆 result 的欄位，例如 `legs[0].to_label`）；
+   數量不符時有 `expected`／`actual`，`totals` 有 `route_total`、`legs_sum` 與 `tolerance`。其他
+   欄位錯誤（例如 `GOOGLE_ROUTES_RESULT_INCOMPATIBLE`）也附 `field`。這些欄位只含檢查名稱、欄位路徑
+   與數字，不含 label 或地址。
 6. 以 Journey 為單位計算方向、每日來回、每週與四週估算，寫入私人 JSON／Markdown 報告。報告
    每次 `run` 都用新檔名，不覆寫；result 的 `dependency_path` 位於使用者主目錄下時以 `~` 開頭。
 

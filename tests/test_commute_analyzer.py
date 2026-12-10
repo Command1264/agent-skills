@@ -240,7 +240,7 @@ class CapabilitiesTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
             {
                 "skill_name": "commute-analyzer",
-                "skill_version": "2.4.1",
+                "skill_version": "2.4.2",
                 "cli_contract_version": "2.0.0",
                 "config_schema_versions": ["1", "2"],
                 "plan_request_schema_versions": ["1", "2"],
@@ -1404,7 +1404,15 @@ class RunTests(unittest.TestCase):
         samples = self._samples_by_id(analysis)
         bad = samples[plan["samples"][2]["request_id"]]
         self.assertEqual(bad["status"], "error")
-        self.assertEqual(bad["error"], {"code": "DEPENDENCY_LEG_MISMATCH", "retryable": False})
+        self.assertEqual(
+            bad["error"],
+            {
+                "code": "DEPENDENCY_LEG_MISMATCH",
+                "retryable": False,
+                "check": "leg_labels",
+                "field": "legs[0].to_label",
+            },
+        )
         self.assertEqual(analysis["status"], "partial_success")
         self.assertEqual(analysis["request_summary"]["failed"], 1)
         self.assertNotIn("示例市", json.dumps(bad, ensure_ascii=False))
@@ -1418,30 +1426,50 @@ class RunTests(unittest.TestCase):
             for sample in mode["samples"]
         }
 
-    def test_leg_totals_within_one_unit_of_route_totals_are_accepted(self) -> None:
+    def _single_leg_outcome(
+        self, route: tuple[float, float, float], leg: tuple[float, float, float]
+    ) -> dict[str, object]:
         config, request = PlanTests._v2_inputs()
         plan = commute_analyzer.build_plan(
             request, config, itinerary_dependency(),
             now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
         )
+        index = next(
+            index for index, sample in enumerate(plan["samples"])
+            if len(sample["points"]) == 2
+        )
         route_result = route_result_for_plan(plan)
-        route_result["results"][0]["duration_seconds"] += 1
-        route_result["results"][0]["distance_meters"] -= 1
-        route_result["results"][1]["duration_seconds"] += 2
-
+        result = route_result["results"][index]
+        fields = ("distance_meters", "duration_seconds", "static_duration_seconds")
+        for field, route_value, leg_value in zip(fields, route, leg, strict=True):
+            result[field] = route_value
+            result["legs"][0][field] = leg_value
         analysis = commute_analyzer.analyze_route_results(
             plan, route_result, now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
         )
+        return self._samples_by_id(analysis)[plan["samples"][index]["request_id"]]
 
-        samples = self._samples_by_id(analysis)
-        self.assertEqual(samples[plan["samples"][0]["request_id"]]["status"], "success")
-        self.assertEqual(
-            samples[plan["samples"][1]["request_id"]]["error"]["code"],
-            "DEPENDENCY_LEG_MISMATCH",
-        )
+    def test_google_route_totals_that_differ_from_legs_by_a_few_units_are_accepted(
+        self,
+    ) -> None:
+        # Shapes seen from Google Routes on 2026-12-10 (TWO_WHEELER, one leg): the
+        # route total and the leg differ by up to 2 m or 2 s, more than rounding allows.
+        for route, leg in (
+            ((34043, 3595, 4264), (34041, 3595, 4265)),
+            ((49624, 4179, 4907), (49623, 4179, 4909)),
+        ):
+            with self.subTest(route=route):
+                self.assertEqual(self._single_leg_outcome(route, leg)["status"], "success")
+
+    def test_leg_totals_far_from_route_totals_are_rejected(self) -> None:
+        # A missing or foreign leg changes the sum by far more than Google's own gap.
+        sample = self._single_leg_outcome((34043, 3595, 4264), (34043, 3595, 4200))
+
+        self.assertEqual(sample["error"]["code"], "DEPENDENCY_LEG_MISMATCH")
+        self.assertEqual(sample["error"]["field"], "static_duration_seconds")
+        self.assertLess(sample["error"]["tolerance"], 64)
 
     def test_leg_total_tolerance_grows_with_the_number_of_legs(self) -> None:
-        # Each leg and the total are rounded separately, so the gap can grow per leg.
         config, request = PlanTests._v2_inputs()
         plan = commute_analyzer.build_plan(
             request, config, itinerary_dependency(),
@@ -1453,7 +1481,8 @@ class RunTests(unittest.TestCase):
         )
         request_id = plan["samples"][index]["request_id"]
         outcomes = {}
-        for gap in (2, 3):
+        # Two legs, duration total 600 s: tolerance is 2 x 1 + 0.5% x 600 = 5 s.
+        for gap in (5, 6):
             route_result = route_result_for_plan(plan)
             route_result["results"][index]["duration_seconds"] += gap
             analysis = commute_analyzer.analyze_route_results(
@@ -1461,8 +1490,62 @@ class RunTests(unittest.TestCase):
             )
             outcomes[gap] = self._samples_by_id(analysis)[request_id]
 
-        self.assertEqual(outcomes[2]["status"], "success")
-        self.assertEqual(outcomes[3]["error"]["code"], "DEPENDENCY_LEG_MISMATCH")
+        self.assertEqual(outcomes[5]["status"], "success")
+        self.assertEqual(outcomes[6]["error"]["code"], "DEPENDENCY_LEG_MISMATCH")
+
+    def _leg_mismatch_error(self, mutate) -> dict[str, object]:
+        config, request = PlanTests._v2_inputs()
+        plan = commute_analyzer.build_plan(
+            request, config, itinerary_dependency(),
+            now=datetime(2099, 1, 1, 12, 0, tzinfo=timezone.utc),
+        )
+        route_result = route_result_for_plan(plan)
+        mutate(route_result["results"][0])
+        analysis = commute_analyzer.analyze_route_results(
+            plan, route_result, now=datetime(2099, 1, 1, 12, 5, tzinfo=timezone.utc),
+        )
+        sample = self._samples_by_id(analysis)[plan["samples"][0]["request_id"]]
+        self.assertEqual(sample["status"], "error")
+        self.assertNotIn("示例", json.dumps(sample["error"], ensure_ascii=False))
+        return sample["error"]
+
+    def test_leg_mismatch_error_names_the_failed_check_and_field(self) -> None:
+        # One code covers four checks; the error must say which one failed, without labels.
+        def wrong_leg_label(result: dict[str, object]) -> None:
+            result["legs"][0]["to_label"] = "示例錯誤停靠點"
+
+        def extra_point(result: dict[str, object]) -> None:
+            result["points"].append({"label": "示例多出的點", "place_id": None})
+
+        def wrong_point_label(result: dict[str, object]) -> None:
+            result["points"][0]["label"] = "示例錯誤起點"
+
+        def missing_leg(result: dict[str, object]) -> None:
+            result["legs"].pop()
+
+        cases = (
+            (wrong_leg_label, {"check": "leg_labels", "field": "legs[0].to_label"}),
+            (extra_point, {"check": "points_count", "field": "points"}),
+            (wrong_point_label, {"check": "point_labels", "field": "points[0].label"}),
+            (missing_leg, {"check": "legs_count", "field": "legs"}),
+        )
+        for mutate, detail in cases:
+            with self.subTest(check=detail["check"]):
+                error = self._leg_mismatch_error(mutate)
+                self.assertEqual(error["code"], "DEPENDENCY_LEG_MISMATCH")
+                self.assertEqual(error["check"], detail["check"])
+                self.assertEqual(error["field"], detail["field"])
+
+    def test_totals_mismatch_error_reports_the_numbers_that_disagree(self) -> None:
+        def large_distance_gap(result: dict[str, object]) -> None:
+            result["distance_meters"] += 5000
+
+        error = self._leg_mismatch_error(large_distance_gap)
+
+        self.assertEqual(error["check"], "totals")
+        self.assertEqual(error["field"], "distance_meters")
+        self.assertEqual(error["route_total"], error["legs_sum"] + 5000)
+        self.assertGreater(error["tolerance"], 0)
 
     def test_unknown_provider_status_downgrades_only_that_sample(self) -> None:
         config, request = PlanTests._v2_inputs()
