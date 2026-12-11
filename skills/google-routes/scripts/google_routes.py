@@ -57,7 +57,7 @@ if _PYTHON_PROBLEM is not None:
 import google_routes_credentials  # noqa: E402  (needs tomllib from Python 3.11)
 
 
-SKILL_VERSION = "2.5.0"
+SKILL_VERSION = "2.5.1"
 # Earliest date a major version may switch the default locale to en (#108, docs/agents/release.md).
 DEFAULT_LOCALE_CHANGE_NOT_BEFORE = "2027-02-02"
 # Earliest date query v1 may be removed: 8 weeks after the first release that warns (docs/agents/release.md).
@@ -416,7 +416,28 @@ def execute_batch(
     monotonic: Callable[[], float] = time.monotonic,
     max_retries: int = MAX_RETRIES,
 ) -> tuple[dict[str, object], int]:
-    validated = validate_batch(payload)
+    """Validate the raw batch, including the paid-request confirmation, then run it."""
+    return _execute_validated(
+        validate_batch(payload),
+        api_key=api_key,
+        transport=transport,
+        sleep=sleep,
+        monotonic=monotonic,
+        max_retries=max_retries,
+    )
+
+
+def _execute_validated(
+    validated: Mapping[str, object],
+    *,
+    api_key: str,
+    transport: Transport | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+    max_retries: int = MAX_RETRIES,
+) -> tuple[dict[str, object], int]:
+    # validate_batch drops confirmed_request_count after checking it, so its output
+    # must not be validated again: a confirmed batch above the limit would fail.
     if not api_key:
         raise InputError("$credentials.api_key", _t("input.credential_unresolved"))
     if isinstance(max_retries, bool) or not isinstance(max_retries, int):
@@ -988,7 +1009,7 @@ def _run_command(
             path=resolved_credential_path,
             environ=environ,
         )
-        result, exit_code = execute_batch(
+        result, exit_code = _execute_validated(
             validated, api_key=stored.api_key, transport=transport
         )
     except google_routes_credentials.CredentialError as error:

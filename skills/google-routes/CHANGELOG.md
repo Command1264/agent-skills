@@ -2,6 +2,17 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [2.5.1] - 2026-12-12
+
+### Fixed
+
+- 一次超過 20 筆、而且已帶正確 `confirmed_request_count` 的 query，仍以 exit 2 被擋在
+  `$.confirmed_request_count`。CLI 先驗證輸入，再把驗證後的資料交給 `execute_batch` 重驗一次；
+  驗證後的資料不含這個欄位，所以超過 20 筆一定失敗。現在 CLI 只驗證原始輸入一次，直接執行驗證後的資料。
+  20 筆上限與確認規則不變：缺少或筆數不符時，仍在讀取 credential 和呼叫 API 之前失敗；
+  直接呼叫 `execute_batch` 時也照樣檢查。commute-analyzer 超過 20 筆的 plan 也因此無法執行，
+  一併修正，commute-analyzer 本身不用改。
+
 ## [2.5.0] - 2026-12-07
 
 ### Added

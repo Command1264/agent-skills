@@ -165,5 +165,54 @@ class CrossSkillContractTests(unittest.TestCase):
             )
 
 
+    def test_confirmed_plan_above_twenty_requests_runs_through_google_routes(self) -> None:
+        # Above 20 requests google-routes needs confirmed_request_count; the CLI used to
+        # drop it while validating and then reject its own validated batch.
+        request = json.loads(
+            (COMMUTE / "examples" / "plan-request-v2.json").read_text(encoding="utf-8")
+        )
+        request.update({"weeks": 2, "weekdays": [1, 2, 3, 4, 5], "rate_limit_qpm": 3000})
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            credential = root / "google-routes.toml"
+            credential.write_text(
+                'schema_version = "1"\napi_key = "test-key-not-real"\n', encoding="utf-8"
+            )
+            if os.name != "nt":
+                credential.chmod(0o600)
+            runner = InProcessGoogleRoutes(credential)
+            common = {
+                "environ": {},
+                "home": root / "home",
+                "platform_name": "linux",
+                "now": NOW,
+                "dependency_runner": runner,
+            }
+            plan_out = io.StringIO()
+            plan_exit = commute_analyzer.run_cli(
+                ["plan", "--config", str(COMMUTE / "examples" / "config-v2.json")],
+                stdin=io.StringIO(json.dumps(request)),
+                stdout=plan_out,
+                stderr=io.StringIO(),
+                **common,
+            )
+            self.assertEqual(plan_exit, 0, plan_out.getvalue())
+            plan = json.loads(plan_out.getvalue())
+            self.assertGreater(plan["preview"]["request_count"], 20)
+
+            run_out = io.StringIO()
+            run_exit = commute_analyzer.run_cli(
+                ["run", "--output-dir", str(root / "reports"), "--confirm-plan-id", plan["plan_id"]],
+                stdin=io.StringIO(json.dumps(plan)),
+                stdout=run_out,
+                stderr=io.StringIO(),
+                **common,
+            )
+            result = json.loads(run_out.getvalue())
+
+        self.assertEqual(run_exit, 0, result)
+        self.assertEqual(runner.provider.calls, plan["preview"]["request_count"])
+        self.assertEqual(result["request_summary"]["failed"], 0)
+
 if __name__ == "__main__":
     unittest.main()
