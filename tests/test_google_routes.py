@@ -147,7 +147,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(len(stderr.getvalue().splitlines()), 1, stderr.getvalue())
         self.assertIn("2027-02-02", stderr.getvalue())
         result = json.loads(stdout.getvalue())
-        self.assertEqual(result["skill_version"], "2.5.0")
+        self.assertEqual(result["skill_version"], "2.5.1")
         self.assertEqual(result["cli_contract_version"], "2.0.0")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["travel_modes"], ["DRIVE", "TWO_WHEELER"])
@@ -157,7 +157,7 @@ class ContractTests(unittest.TestCase):
     def test_capabilities_advertise_fixed_order_itinerary_contract(self) -> None:
         result = google_routes.capabilities()
 
-        self.assertEqual(result["skill_version"], "2.5.0")
+        self.assertEqual(result["skill_version"], "2.5.1")
         self.assertEqual(result["schema_versions"], ["1", "2"])
         self.assertEqual(result["output_profiles"], ["summary", "itinerary_summary"])
         self.assertEqual(
@@ -736,6 +736,95 @@ class RequestConfirmationTests(unittest.TestCase):
 
                 self.assertEqual(caught.exception.path, "$.confirmed_request_count")
 
+
+    def _run_query(self, payload, *, credential_path=None):
+        """Run the CLI with a fake transport; a real-looking credential file only when given."""
+        transport = FakeTransport(
+            [google_routes.HttpResponse(200, provider_success(), {}) for _ in payload["requests"]]
+        )
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "google-routes.toml"
+            if credential_path is None:
+                path.write_text(
+                    'schema_version = "1"\napi_key = "test-key-not-a-real-secret"\n',
+                    encoding="utf-8",
+                )
+                if os.name != "nt":
+                    path.chmod(0o600)
+            exit_code = google_routes.run(
+                ["query"],
+                stdin=io.StringIO(json.dumps(payload, ensure_ascii=False)),
+                stdout=stdout,
+                stderr=io.StringIO(),
+                environ={},
+                transport=transport,
+                credential_path=path if credential_path is None else credential_path,
+            )
+        return exit_code, stdout.getvalue(), transport
+
+    def test_confirmed_large_batch_reaches_transport_through_cli(self) -> None:
+        payload = self.large_batch(21)
+        payload["rate_limit_qpm"] = 3000
+        payload["confirmed_request_count"] = 21
+
+        exit_code, stdout, transport = self._run_query(payload)
+
+        self.assertEqual(exit_code, 0, stdout)
+        self.assertEqual(len(transport.calls), 21)
+        self.assertEqual(len(json.loads(stdout)["results"]), 21)
+
+    def test_large_batch_without_matching_count_fails_before_credentials(self) -> None:
+        for confirmed in (google_routes._ABSENT, 20, 22):
+            with self.subTest(confirmed=confirmed):
+                payload = self.large_batch(21)
+                if confirmed is not google_routes._ABSENT:
+                    payload["confirmed_request_count"] = confirmed
+
+                # The credential file does not exist: reaching it would report a credential error.
+                exit_code, stdout, transport = self._run_query(
+                    payload, credential_path=Path("missing-credential.toml")
+                )
+
+                self.assertEqual(exit_code, 2)
+                self.assertEqual(json.loads(stdout)["error"]["path"], "$.confirmed_request_count")
+                self.assertEqual(transport.calls, [])
+
+    def test_twenty_requests_without_count_run_through_cli(self) -> None:
+        payload = self.large_batch(20)
+        payload["rate_limit_qpm"] = 3000
+
+        exit_code, stdout, transport = self._run_query(payload)
+
+        self.assertEqual(exit_code, 0, stdout)
+        self.assertEqual(len(transport.calls), 20)
+
+    def test_execute_batch_still_guards_direct_callers(self) -> None:
+        transport = FakeTransport([])
+        for confirmed in (google_routes._ABSENT, 22):
+            with self.subTest(confirmed=confirmed):
+                payload = self.large_batch(21)
+                if confirmed is not google_routes._ABSENT:
+                    payload["confirmed_request_count"] = confirmed
+
+                with self.assertRaises(google_routes.InputError) as caught:
+                    google_routes.execute_batch(payload, api_key="test-key", transport=transport)
+
+                self.assertEqual(caught.exception.path, "$.confirmed_request_count")
+        self.assertEqual(transport.calls, [])
+
+    def test_execute_batch_runs_confirmed_large_batch(self) -> None:
+        payload = self.large_batch(21)
+        payload["rate_limit_qpm"] = 3000
+        payload["confirmed_request_count"] = 21
+        transport = FakeTransport(
+            [google_routes.HttpResponse(200, provider_success(), {}) for _ in range(21)]
+        )
+
+        _, exit_code = google_routes.execute_batch(payload, api_key="test-key", transport=transport)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(transport.calls), 21)
 
 class ExampleTests(unittest.TestCase):
     def test_query_example_matches_runtime_contract(self) -> None:
