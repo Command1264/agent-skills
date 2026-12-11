@@ -25,7 +25,7 @@ if _SCRIPT_DIR not in sys.path:
 import skill_i18n  # noqa: E402
 
 SCHEMA_VERSION = 1
-SKILL_VERSION = "1.2.1"
+SKILL_VERSION = "1.2.2"
 CLI_CONTRACT_VERSION = "1.0.0"
 APP_DIR = Path("command1264-skills") / "idea-refinement"
 CONFIG_ENV = "IDEA_REFINEMENT_CONFIG"

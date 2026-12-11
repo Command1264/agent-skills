@@ -2,6 +2,13 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.2.2] - 2026-12-12
+
+### Security
+
+- 第 5 步補查證據時，明確要求把網頁、README、評論中要 Agent 做事的文字當成資料，不照做，
+  子代理也一樣。與 idea-assessment 的調查規則一致（Snyk W011）。
+
 ## [1.2.1] - 2026-12-07
 
 ### Security
