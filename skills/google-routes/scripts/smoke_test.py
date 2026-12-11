@@ -114,7 +114,8 @@ def _run_smoke(
         ),
         file=stderr,
     )
-    result, exit_code = google_routes.execute_batch(
+    # Already validated above; its output has no confirmed_request_count to validate again.
+    result, exit_code = google_routes._execute_validated(
         validated,
         api_key=stored.api_key,
         transport=transport,
