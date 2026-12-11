@@ -12,6 +12,12 @@ _避免使用_：單一 Skill 版本、所有 Skill 的共同版本
 單一 Skill 的獨立版本，用來描述該 Skill 的變更與相容性。
 _避免使用_：Skill 庫版本、Git tag 名稱
 
+## 橋接
+
+**橋接 Skill（Bridge Skill）**：
+只提供觸發描述的薄 Skill。觸發後找到另外安裝的第三方 Skill 原檔，完整讀取並照做，讓模型能自動叫用原本只能由使用者叫用、或觸發範圍太窄的 Skill。原檔不修改、不複製；找不到時 fail-closed，回報缺少。橋接不新增任何授權。
+_避免使用_：包裝 Skill、Skill 複本、fork
+
 ## 路線與通勤
 
 **`google-routes`（路線查詢 Skill）**：
