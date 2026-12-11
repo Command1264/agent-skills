@@ -19,7 +19,7 @@
 | [`new-project-worktree`](skills/new-project-worktree/SKILL.md) | 預覽或建立專案的本機 Git 工作樹 | v1.3.0 |
 | [`next-step`](skills/next-step/SKILL.md) | 讀取專案規則與現況，建議具體下一步 | v1.0.0 |
 | [`idea-assessment`](skills/idea-assessment/SKILL.md) | 調查競品、需求、趨勢與 AI 替代風險，評分並給出是否值得做的判決 | v1.3.0 |
-| [`idea-refinement`](skills/idea-refinement/SKILL.md) | 以想法評估為原點延伸改良版本，重新預估分數並給出實作方案 | v1.2.1 |
+| [`idea-refinement`](skills/idea-refinement/SKILL.md) | 以想法評估為原點延伸改良版本，重新預估分數並給出實作方案 | v1.2.2 |
 | [`skill-scan`](skills/skill-scan/SKILL.md) | 安裝第三方 Skill 或 MCP 前用 SkillSpector 掃描，逐條核對後給出能不能裝的結論 | v1.2.0 |
 | [`pstack-interrogate`](skills/pstack-interrogate/SKILL.md) | 有風險的改動合併前，讓其他模型實際嘗試弄壞它（橋接） | v1.0.0 |
 | [`pstack-show-me-your-work`](skills/pstack-show-me-your-work/SKILL.md) | 自主執行或長任務時記錄決策與證據（橋接） | v1.0.0 |
