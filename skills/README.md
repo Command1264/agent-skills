@@ -6,5 +6,6 @@
 `commute-analyzer` 為 v2.0.0，[`new-project-worktree`](new-project-worktree/SKILL.md) 為 v1.1.0，
 [`next-step`](next-step/SKILL.md) 為 v1.0.0。[`idea-assessment`](idea-assessment/SKILL.md) 為 v1.1.0，
 [`idea-refinement`](idea-refinement/SKILL.md) 為 v1.0.1，[`skill-scan`](skill-scan/SKILL.md) 為 v1.0.0。
+`pstack-*` 與 `outbound-prose` 是橋接 Skill，各為 v1.0.0，需要另外安裝 pstack 或 sepia。
 
 撰寫規則請見 [`docs/agents/skill-authoring.md`](../docs/agents/skill-authoring.md)。
