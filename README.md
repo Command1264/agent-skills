@@ -21,13 +21,15 @@
 | [`idea-assessment`](skills/idea-assessment/SKILL.md) | 調查競品、需求、趨勢與 AI 替代風險，評分並給出是否值得做的判決 | v1.3.0 |
 | [`idea-refinement`](skills/idea-refinement/SKILL.md) | 以想法評估為原點延伸改良版本，重新預估分數並給出實作方案 | v1.2.2 |
 | [`skill-scan`](skills/skill-scan/SKILL.md) | 安裝第三方 Skill 或 MCP 前用 SkillSpector 掃描，逐條核對後給出能不能裝的結論 | v1.2.1 |
-| [`pstack-interrogate`](skills/pstack-interrogate/SKILL.md) | 有風險的改動合併前，讓其他模型實際嘗試弄壞它（橋接） | v1.0.0 |
+| [`pstack-interrogate`](skills/pstack-interrogate/SKILL.md) | 有風險的改動合併前，讓其他模型實際嘗試弄壞它（橋接） | v1.0.1 |
 | [`pstack-show-me-your-work`](skills/pstack-show-me-your-work/SKILL.md) | 自主執行或長任務時記錄決策與證據（橋接） | v1.0.0 |
 | [`pstack-correct`](skills/pstack-correct/SKILL.md) | 同一類錯誤被糾正第二次時，改由架構、型別、lint 或測試擋下（橋接） | v1.1.0 |
 | [`pstack-reflect`](skills/pstack-reflect/SKILL.md) | 長任務完成後提出修改 Skill 的提案（橋接） | v1.0.0 |
 | [`pstack-pause-safely`](skills/pstack-pause-safely/SKILL.md) | 使用者要離開時停在安全邊界並寫續作說明（橋接） | v1.0.0 |
 | [`pstack-session-pickup`](skills/pstack-session-pickup/SKILL.md) | 接手其他對話留下的工作，不重做已完成部分（橋接） | v1.0.0 |
 | [`pstack-why`](skills/pstack-why/SKILL.md) | 從 commit、PR 與 Issue 紀錄回答「為什麼這樣設計」（橋接） | v1.0.0 |
+| [`pstack-ketchup`](skills/pstack-ketchup/SKILL.md) | 使用者回到同一個對話時，用白話整理進度與待決定的事（橋接） | v1.0.0 |
+| [`pstack-blast-radius`](skills/pstack-blast-radius/SKILL.md) | 改到共用程式或介面時，合併前找出並實測可能弄壞的地方（橋接） | v1.0.0 |
 | [`outbound-prose`](skills/outbound-prose/SKILL.md) | 撰寫對外文字時套用本機 sepia（橋接） | v1.0.0 |
 
 ## 安裝

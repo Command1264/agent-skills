@@ -20,6 +20,8 @@ PSTACK_BRIDGES = {
     "pstack-pause-safely": "skills/poteto-mode/playbooks/pause-safely.md",
     "pstack-session-pickup": "skills/poteto-mode/playbooks/session-pickup.md",
     "pstack-why": "skills/why/SKILL.md",
+    "pstack-ketchup": "skills/ketchup/SKILL.md",
+    "pstack-blast-radius": "skills/blast-radius/SKILL.md",
 }
 SEPIA_BRIDGE = "outbound-prose"
 # 成本高、與本機 Skill 衝突或會改寫全域設定，刻意不橋接。
