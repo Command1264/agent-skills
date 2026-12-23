@@ -2,6 +2,13 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [Unreleased]
+
+### Changed
+
+- 機制超出目前任務範圍時改為直接做，放在獨立的 commit 或 PR 並回報，不再先詢問；新增 production dependency、
+  改變產品行為、改到使用者沒有交付過任務的 repository 或改 Agent 規則時仍先提案。
+
 ## [1.0.0] - 2026-12-12
 
 ### Added
