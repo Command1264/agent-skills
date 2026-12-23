@@ -2,6 +2,12 @@
 
 本 Skill 依 [Semantic Versioning](https://semver.org/) 獨立版本化。
 
+## [1.2.1] - 2026-12-23
+
+### Changed
+
+- 回報改用使用者溝通的語言，不再固定為繁體中文。
+
 ## [1.2.0] - 2026-12-07
 
 ### Added
