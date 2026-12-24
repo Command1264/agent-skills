@@ -8,8 +8,8 @@
 - `main` 是 GitHub default branch 與穩定安裝基線。
 - `develop` 是日常整合中心；一般 task branch 從最新且已確認的 `develop` 建立，PR 目標
   明確指定為 `develop`。
-- task branch 通過 Agent 驗證後仍需使用者驗收；只有使用者針對明確 head commit 與目標
-  授權，才可 merge。
+- task branch 合併到 `develop` 依 `AGENTS.md` 的自主等級與全域 Git 交付規則；不符合 L3 關卡時，
+  只有使用者針對明確 head commit 與目標授權，才可 merge。
 - `develop` 到 `main` 是發布整合，不由一般 task merge 授權隱含取得。
 
 ## Skill 庫版本與各 Skill 版本
@@ -49,5 +49,6 @@
 
 ## Remote 操作
 
-Push、PR、merge、tag、GitHub Release 與 branch protection 都需要當前任務的明確授權。
+推送工作分支、開 PR 到 `develop` 與合併到 `develop` 依自主等級。更新 `main`、tag、GitHub Release
+與 branch protection 都需要當前任務的明確授權。
 Merge 後依全域 Git 交付規則確認 remote ref、同步基線並清理已合併 task branch／Worktree。
